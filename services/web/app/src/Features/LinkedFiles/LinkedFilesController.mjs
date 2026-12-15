@@ -20,6 +20,7 @@ import LinkedFilesErrors from './LinkedFilesErrors.mjs'
 import {
   OutputFileFetchFailedError,
   FileTooLargeError,
+  ProjectSizeLimitError,
   TooManyFilesError,
 } from '../Errors/Errors.js'
 import Modules from '../../infrastructure/Modules.mjs'
@@ -465,6 +466,12 @@ export default LinkedFilesController = {
     } else if (error instanceof TooManyFilesError) {
       res.status(400)
       plainTextResponse(res, 'too many files')
+    } else if (error instanceof ProjectSizeLimitError) {
+      res.status(422).json({
+        message: req.i18n.translate('project_size_limit_exceeded', {
+          limit: `${Math.round(Settings.maxProjectSize / 1024 / 1024)} MB`,
+        }),
+      })
     } else if (/\bECONNREFUSED\b/.test(error.message)) {
       res.status(500)
       plainTextResponse(res, 'Importing references is not currently available')

@@ -2311,6 +2311,7 @@
   "project_search_file_count_plural": "in __count__ files",
   "project_search_result_count": "__count__ result",
   "project_search_result_count_plural": "__count__ results",
+  "project_size_limit_exceeded": "This project has reached its size limit of __limit__. Delete some files to add more.",
   "project_synchronisation": "Project synchronisation",
   "project_timed_out_enable_stop_on_first_error": "<0>Enable “Stop on first error”</0> to help you find and fix errors right away.",
   "project_timed_out_fatal_error": "A <0>fatal compile error</0> may be completely blocking compilation.",

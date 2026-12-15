@@ -1768,6 +1768,7 @@
   "project_search_file_count_plural": "",
   "project_search_result_count": "",
   "project_search_result_count_plural": "",
+  "project_size_limit_exceeded": "",
   "project_synchronisation": "",
   "project_timed_out_enable_stop_on_first_error": "",
   "project_timed_out_fatal_error": "",

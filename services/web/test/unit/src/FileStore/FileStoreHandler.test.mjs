@@ -76,6 +76,10 @@ describe('FileStoreHandler', function () {
       },
     }
 
+    ctx.ProjectSizeLimitHandler = {
+      checkFileUpload: sinon.stub().callsArgWith(2, null),
+    }
+
     vi.doMock('@overleaf/settings', () => ({
       default: ctx.settings,
     }))
@@ -106,6 +110,13 @@ describe('FileStoreHandler', function () {
     vi.doMock('../../../../app/src/infrastructure/Modules', () => ({
       default: ctx.Modules,
     }))
+
+    vi.doMock(
+      '../../../../app/src/Features/Project/ProjectSizeLimitHandler',
+      () => ({
+        default: ctx.ProjectSizeLimitHandler,
+      })
+    )
 
     vi.doMock('../../../../app/src/models/File', () => ({
       File: ctx.FileModel,
@@ -180,6 +191,39 @@ describe('FileStoreHandler', function () {
           size: ctx.fileSize,
         })
         .should.equal(true)
+    })
+
+    it('should check the project size limit with the file size', async function (ctx) {
+      await ctx.handler.promises.uploadFileFromDisk(
+        ctx.projectId,
+        ctx.fileArgs,
+        ctx.fsPath
+      )
+      expect(
+        ctx.ProjectSizeLimitHandler.checkFileUpload
+      ).to.have.been.calledWith(ctx.projectId, ctx.fileSize)
+    })
+
+    describe('when the file would exceed the project size limit', function () {
+      beforeEach(function (ctx) {
+        ctx.sizeError = new Error('project size limit exceeded')
+        ctx.ProjectSizeLimitHandler.checkFileUpload.callsArgWith(
+          2,
+          ctx.sizeError
+        )
+      })
+
+      it('should fail without uploading the file', async function (ctx) {
+        await expect(
+          ctx.handler.promises.uploadFileFromDisk(
+            ctx.projectId,
+            ctx.fileArgs,
+            ctx.fsPath
+          )
+        ).to.be.rejectedWith(ctx.sizeError)
+        expect(ctx.HistoryManager.uploadBlobFromDisk).not.to.have.been.called
+        expect(ctx.Modules.hooks.fire).not.to.have.been.called
+      })
     })
 
     it('should upload the file to the history store as a blob', async function (ctx) {

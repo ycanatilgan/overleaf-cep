@@ -351,6 +351,12 @@ module.exports = {
     10
   ),
 
+  // Total size of the files in a project, in bytes (MAX_PROJECT_SIZE in MB).
+  // 0 means no limit.
+  maxProjectSize: process.env.MAX_PROJECT_SIZE
+    ? parseInt(process.env.MAX_PROJECT_SIZE, 10) * 1024 * 1024
+    : 0,
+
   projectUploadTimeout: parseInt(
     process.env.PROJECT_UPLOAD_TIMEOUT || '120000',
     10

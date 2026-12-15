@@ -13,6 +13,7 @@ import ProjectEntityMongoUpdateHandler from '../Project/ProjectEntityMongoUpdate
 import ProjectRootDocManager from '../Project/ProjectRootDocManager.mjs'
 import ProjectDetailsHandler from '../Project/ProjectDetailsHandler.mjs'
 import ProjectDeleter from '../Project/ProjectDeleter.mjs'
+import ProjectSizeLimitHandler from '../Project/ProjectSizeLimitHandler.mjs'
 import { DeletedProjectReasons } from '../Project/DeletedProjectReasons.mjs'
 import TpdsProjectFlusher from '../ThirdPartyDataStore/TpdsProjectFlusher.mjs'
 import logger from '@overleaf/logger'
@@ -32,6 +33,7 @@ export default {
 async function createProjectFromZipArchive(ownerId, defaultName, zipPath) {
   const contentsPath = await _extractZip(zipPath)
   try {
+    await ProjectSizeLimitHandler.promises.checkImportDirectory(contentsPath)
     const { path, content } =
       await ProjectRootDocManager.promises.findRootDocFileFromDirectory(
         contentsPath
@@ -81,6 +83,7 @@ async function createProjectFromZipArchiveWithName(
 ) {
   const contentsPath = await _extractZip(zipPath)
   try {
+    await ProjectSizeLimitHandler.promises.checkImportDirectory(contentsPath)
     const uniqueName = await _generateUniqueName(ownerId, proposedName)
     const project = await ProjectCreationHandler.promises.createBlankProject(
       ownerId,

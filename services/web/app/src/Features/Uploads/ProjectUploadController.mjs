@@ -16,6 +16,7 @@ import {
   DuplicateNameError,
   FileTooLargeError,
   DocumentConversionError,
+  ProjectSizeLimitError,
   TooManyFilesError,
 } from '../Errors/Errors.js'
 import DocumentConversionManager from './DocumentConversionManager.mjs'
@@ -76,6 +77,10 @@ const importDocumentSchema = z.object({
   file: zz.uploadedFile(),
 })
 
+function formatProjectSizeLimit() {
+  return `${Math.round(Settings.maxProjectSize / 1024 / 1024)} MB`
+}
+
 const upload = multerUploadHandler({
   dest: Settings.path.uploadFolder,
   limits: {
@@ -111,6 +116,13 @@ function uploadProject(req, res) {
           return res.status(422).json({
             success: false,
             error: req.i18n.translate(error.message),
+          })
+        } else if (error instanceof ProjectSizeLimitError) {
+          return res.status(422).json({
+            success: false,
+            error: req.i18n.translate('project_size_limit_exceeded', {
+              limit: formatProjectSizeLimit(),
+            }),
           })
         } else {
           return res.status(500).json({
@@ -201,6 +213,11 @@ async function uploadFile(req, res) {
           return res.status(422).json({
             success: false,
             error: 'project_has_too_many_files',
+          })
+        } else if (error instanceof ProjectSizeLimitError) {
+          return res.status(422).json({
+            success: false,
+            error: 'project_size_limit_exceeded',
           })
         } else if (error.message === 'folder_not_found') {
           return res.status(422).json({

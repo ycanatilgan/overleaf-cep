@@ -225,6 +225,16 @@ describe('ProjectUploadManager', function () {
       default: ctx.ProjectDeleter,
     }))
 
+    ctx.ProjectSizeLimitHandler = {
+      promises: { checkImportDirectory: sinon.stub().resolves() },
+    }
+    vi.doMock(
+      '../../../../app/src/Features/Project/ProjectSizeLimitHandler',
+      () => ({
+        default: ctx.ProjectSizeLimitHandler,
+      })
+    )
+
     vi.doMock(
       '../../../../app/src/Features/ThirdPartyDataStore/TpdsProjectFlusher',
       () => ({
@@ -334,6 +344,39 @@ describe('ProjectUploadManager', function () {
             ctx.zipPath
           )
         ).to.be.rejectedWith('oops')
+      })
+
+      it('should remove the destination directory', function (ctx) {
+        ctx.fs.promises.rm.should.have.been.calledWith(ctx.extractedZipPath, {
+          recursive: true,
+          force: true,
+        })
+      })
+    })
+
+    describe('when the zip contents exceed the project size limit', function () {
+      beforeEach(async function (ctx) {
+        ctx.ProjectSizeLimitHandler.promises.checkImportDirectory.rejects(
+          new Error('project size limit exceeded')
+        )
+        await expect(
+          ctx.ProjectUploadManager.promises.createProjectFromZipArchive(
+            ctx.ownerId,
+            ctx.projectName,
+            ctx.zipPath
+          )
+        ).to.be.rejectedWith('project size limit exceeded')
+      })
+
+      it('should check the extracted contents', function (ctx) {
+        ctx.ProjectSizeLimitHandler.promises.checkImportDirectory.should.have.been.calledWith(
+          ctx.extractedZipPath
+        )
+      })
+
+      it('should not create a project', function (ctx) {
+        ctx.ProjectCreationHandler.promises.createBlankProject.should.not.have
+          .been.called
       })
 
       it('should remove the destination directory', function (ctx) {

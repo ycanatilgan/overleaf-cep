@@ -20,6 +20,7 @@ import { asZodError } from '@overleaf/validation-tools/testUtils.js'
 import {
   FileTooLargeError,
   DocumentConversionError,
+  ProjectSizeLimitError,
   TooManyFilesError,
 } from '../../../../app/src/Features/Errors/Errors.js'
 
@@ -248,6 +249,23 @@ describe('ProjectUploadController', function () {
 
       it('should remove the uploaded file', function (ctx) {
         ctx.fs.unlink.calledWith(ctx.path).should.equal(true)
+      })
+    })
+
+    describe('when the zip contents exceed the project size limit', function () {
+      beforeEach(function (ctx) {
+        ctx.ProjectUploadManager.createProjectFromZipArchive = sinon
+          .stub()
+          .callsArgWith(3, new ProjectSizeLimitError('too big'))
+        ctx.ProjectUploadController.uploadProject(ctx.req, ctx.res)
+      })
+
+      it('should return the size limit error to the FileUploader client', function (ctx) {
+        expect(JSON.parse(ctx.res.body)).to.deep.equal({
+          success: false,
+          error: 'project_size_limit_exceeded',
+        })
+        expect(ctx.res.statusCode).to.equal(422)
       })
     })
 
@@ -522,6 +540,29 @@ describe('ProjectUploadController', function () {
             error: 'project_has_too_many_files',
           })
         )
+      })
+
+      it('should remove the uploaded file', function (ctx) {
+        ctx.fs.unlink.calledWith(ctx.path).should.equal(true)
+      })
+    })
+
+    describe('when FileSystemImportManager.addEntity returns a project size limit error', function () {
+      beforeEach(function (ctx) {
+        ctx.FileSystemImportManager.addEntity = sinon
+          .stub()
+          .callsArgWith(6, new ProjectSizeLimitError('too big'))
+        ctx.ProjectUploadController.uploadFile(ctx.req, ctx.res)
+      })
+
+      it('should return the size limit error to the FileUploader client', function (ctx) {
+        expect(ctx.res.body).to.deep.equal(
+          JSON.stringify({
+            success: false,
+            error: 'project_size_limit_exceeded',
+          })
+        )
+        expect(ctx.res.statusCode).to.equal(422)
       })
 
       it('should remove the uploaded file', function (ctx) {

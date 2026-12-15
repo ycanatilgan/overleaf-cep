@@ -52,6 +52,8 @@ class TooManyRequestsError extends BackwardCompatibleError {}
 
 class TooManyFilesError extends BackwardCompatibleError {}
 
+class ProjectSizeLimitError extends BackwardCompatibleError {}
+
 class ResourceGoneError extends BackwardCompatibleError {}
 
 class DuplicateNameError extends OError {}
@@ -395,6 +397,7 @@ module.exports = {
   ServiceNotConfiguredError,
   TooManyRequestsError,
   TooManyFilesError,
+  ProjectSizeLimitError,
   ResourceGoneError,
   DuplicateNameError,
   InvalidNameError,

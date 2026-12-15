@@ -8,6 +8,7 @@ import { File } from '../../models/File.mjs'
 import OError from '@overleaf/o-error'
 import { promisifyMultiResult } from '@overleaf/promise-utils'
 import Modules from '../../infrastructure/Modules.mjs'
+import ProjectSizeLimitHandler from '../Project/ProjectSizeLimitHandler.mjs'
 
 const FileStoreHandler = {
   RETRY_ATTEMPTS: 3,
@@ -71,46 +72,51 @@ const FileStoreHandler = {
         return callback(new Error('can not upload symlink'))
       }
       const size = stat.size
-      Modules.hooks.fire(
-        'preUploadFile',
-        { projectId, historyId, fileArgs, fsPath, size },
-        preUploadErr => {
-          if (preUploadErr) {
-            return callback(preUploadErr)
-          }
-          FileHashManager.computeHash(fsPath, function (err, hash) {
-            if (err) {
-              return callback(err)
-            }
-            FileStoreHandler._uploadToHistory(
-              historyId,
-              hash,
-              stat.size,
-              fsPath,
-              function (err) {
-                if (err) {
-                  return callback(err)
-                }
-                const fileRef = new File({ ...fileArgs, hash })
-                Modules.hooks.fire(
-                  'postUploadFile',
-                  {
-                    projectId,
-                    fileRef,
-                    size,
-                  },
-                  postUploadErr => {
-                    if (postUploadErr) {
-                      return callback(postUploadErr)
-                    }
-                    callback(err, fileRef, true, size)
-                  }
-                )
-              }
-            )
-          })
+      ProjectSizeLimitHandler.checkFileUpload(projectId, size, sizeErr => {
+        if (sizeErr) {
+          return callback(sizeErr)
         }
-      )
+        Modules.hooks.fire(
+          'preUploadFile',
+          { projectId, historyId, fileArgs, fsPath, size },
+          preUploadErr => {
+            if (preUploadErr) {
+              return callback(preUploadErr)
+            }
+            FileHashManager.computeHash(fsPath, function (err, hash) {
+              if (err) {
+                return callback(err)
+              }
+              FileStoreHandler._uploadToHistory(
+                historyId,
+                hash,
+                stat.size,
+                fsPath,
+                function (err) {
+                  if (err) {
+                    return callback(err)
+                  }
+                  const fileRef = new File({ ...fileArgs, hash })
+                  Modules.hooks.fire(
+                    'postUploadFile',
+                    {
+                      projectId,
+                      fileRef,
+                      size,
+                    },
+                    postUploadErr => {
+                      if (postUploadErr) {
+                        return callback(postUploadErr)
+                      }
+                      callback(err, fileRef, true, size)
+                    }
+                  )
+                }
+              )
+            })
+          }
+        )
+      })
     })
   },
 }

@@ -18,7 +18,8 @@ export default function ErrorMessage({
   duplicateDestinations?: string[]
 }) {
   const { t } = useTranslation()
-  const { isOverleaf, maxEntitiesPerProject } = getMeta('ol-ExposedSettings')
+  const { isOverleaf, maxEntitiesPerProject, maxProjectSize } =
+    getMeta('ol-ExposedSettings')
   const fileNameLimit = 150
 
   // the error is a string
@@ -33,6 +34,15 @@ export default function ErrorMessage({
           <DangerMessage>
             {t('project_has_too_many_files_limit', {
               limit: maxEntitiesPerProject,
+            })}
+          </DangerMessage>
+        )
+
+      case 'project_size_limit_exceeded':
+        return (
+          <DangerMessage>
+            {t('project_size_limit_exceeded', {
+              limit: `${Math.round(maxProjectSize / 1024 / 1024)} MB`,
             })}
           </DangerMessage>
         )

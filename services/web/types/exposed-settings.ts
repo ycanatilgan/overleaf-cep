@@ -25,6 +25,7 @@ export type ExposedSettings = {
   isOverleaf: boolean
   env: 'saas' | 'server-pro' | 'server-ce'
   maxEntitiesPerProject: number
+  maxProjectSize: number
   mixpanelLabsToken?: string
   projectUploadTimeout: number
   propensityId?: string
