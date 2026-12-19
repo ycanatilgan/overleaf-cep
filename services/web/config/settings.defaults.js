@@ -1293,6 +1293,7 @@ module.exports = {
     'template-gallery',
     'git-bridge',
     'token-api',
+    'mcp',
     'git-sync/github',
     'git-sync/gitlab',
     'git-sync/gitea',

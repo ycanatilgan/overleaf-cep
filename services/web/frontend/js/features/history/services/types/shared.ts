@@ -23,6 +23,7 @@ export interface Meta {
           | 'github'
           | 'gitlab'
           | 'gitea'
+          | 'mcp'
           | 'history-resync'
           | 'history-migration'
       }
