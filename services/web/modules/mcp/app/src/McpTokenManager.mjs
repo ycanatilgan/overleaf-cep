@@ -11,7 +11,10 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 // Every token can read the projects it covers and compile them. Anything more
 // is granted explicitly, and never exceeds what the user may do in the editor.
-export const PERMISSIONS = ['write']
+//   write   edit and comment, change files and settings
+//   create  create projects
+//   share   invite, change and remove members of the user's own projects
+export const PERMISSIONS = ['write', 'create', 'share']
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex')
@@ -106,6 +109,18 @@ const McpTokenManager = {
     const { insertedId } = await db.oauthAccessTokens.insertOne(doc)
     // The only time the token itself is available: the database has its hash.
     return { ...describeToken({ ...doc, _id: insertedId }), accessToken: token }
+  },
+
+  /** Let a token that is limited to some projects use one more. */
+  async addProject(tokenId, projectId) {
+    await db.oauthAccessTokens.updateOne(
+      {
+        _id: new ObjectId(tokenId),
+        type: TOKEN_TYPE,
+        projectIds: { $type: 'array' },
+      },
+      { $addToSet: { projectIds: new ObjectId(projectId) } }
+    )
   },
 
   async deleteToken(userId, tokenId) {

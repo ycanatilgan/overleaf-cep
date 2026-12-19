@@ -6,24 +6,36 @@ import ProjectGetter from '../../../../app/src/Features/Project/ProjectGetter.mj
 import { McpToolError } from './McpErrors.mjs'
 
 // Recorded in the history ("via MCP"), next to the user's name.
-const SOURCE = 'mcp'
+export const SOURCE = 'mcp'
 const MAX_ATTEMPTS = 5
 
 export function withoutSlash(path) {
   return path.replace(/^\.?\/+/, '')
 }
 
-export async function findEntity(projectId, path) {
-  const wanted = withoutSlash(path)
-  const { docs, files } =
+/** The file or folder at a path, or null. */
+export async function lookUp(projectId, path) {
+  const wanted = withoutSlash(path).replace(/\/+$/, '')
+  const { docs, files, folders } =
     await ProjectEntityHandler.promises.getAllEntities(projectId)
-  const doc = docs.find(d => withoutSlash(d.path) === wanted)
+  const at = list => list.find(entry => withoutSlash(entry.path) === wanted)
+  const doc = at(docs)
   if (doc) return { type: 'doc', path: wanted, entity: doc.doc }
-  const file = files.find(f => withoutSlash(f.path) === wanted)
+  const file = at(files)
   if (file) return { type: 'file', path: wanted, entity: file.file }
-  throw new McpToolError(
-    `There is no file "${wanted}" in this project. Use get_project to see its files.`
-  )
+  const folder = at(folders)
+  if (folder) return { type: 'folder', path: wanted, entity: folder.folder }
+  return null
+}
+
+export async function findEntity(projectId, path) {
+  const found = await lookUp(projectId, path)
+  if (!found || found.type === 'folder') {
+    throw new McpToolError(
+      `There is no file "${withoutSlash(path)}" in this project. Use get_project to see its files.`
+    )
+  }
+  return found
 }
 
 export async function findDoc(projectId, path) {

@@ -1,4 +1,3 @@
-import crypto from 'node:crypto'
 import logger from '@overleaf/logger'
 import Settings from '@overleaf/settings'
 import ClsiManager from '../../../../app/src/Features/Compile/ClsiManager.mjs'
@@ -13,11 +12,9 @@ const rclient = RedisWrapper.client('mcp')
 const WAIT_MS = (parseInt(process.env.MCP_COMPILE_WAIT, 10) || 75) * 1000
 const RUNNING_TTL = 11 * 60 // a compile is cut off after 10 minutes at most
 const RESULT_TTL = 60 * 60
-const LINK_TTL = 15 * 60
 const MAX_LOG_BYTES = 4 * 1024 * 1024
 
 const stateKey = (projectId, userId) => `mcp:compile:${projectId}:${userId}`
-const linkKey = id => `mcp:download:${id}`
 
 async function saveState(projectId, userId, state, ttl) {
   await rclient.set(
@@ -115,16 +112,4 @@ export async function readLog(projectId, userId, state) {
     if (size >= MAX_LOG_BYTES) break // leaving the loop destroys the stream
   }
   return Buffer.concat(chunks).toString('utf8')
-}
-
-/** A link that works without the token, for a short time and one file. */
-export async function createDownload(download) {
-  const id = crypto.randomBytes(32).toString('base64url')
-  await rclient.set(linkKey(id), JSON.stringify(download), 'EX', LINK_TTL)
-  return { id, minutes: LINK_TTL / 60 }
-}
-
-export async function getDownload(id) {
-  const download = await rclient.get(linkKey(id))
-  return download ? JSON.parse(download) : null
 }

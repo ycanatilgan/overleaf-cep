@@ -1,16 +1,22 @@
+import { createWriteStream } from 'node:fs'
+import fs from 'node:fs/promises'
+import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { expressify } from '@overleaf/promise-utils'
 import logger from '@overleaf/logger'
 import Settings from '@overleaf/settings'
+import HistoryManager from '../../../../app/src/Features/History/HistoryManager.mjs'
 import { RateLimiter } from '../../../../app/src/infrastructure/RateLimiter.mjs'
 import {
   InvalidRequestError,
   parseReq,
   z,
 } from '../../../../app/src/infrastructure/Validation.mjs'
-import { getDownload, openOutputFile } from './McpCompiler.mjs'
-import { McpToolError } from './McpErrors.mjs'
-import { getProjectLevel } from './McpProjectAccess.mjs'
+import { openOutputFile } from './McpCompiler.mjs'
+import { McpToolError, toToolError } from './McpErrors.mjs'
+import { importFile, temporaryPath } from './McpFileTools.mjs'
+import { getLink, takeLink } from './McpLinks.mjs'
+import { getProjectLevel, requireEditor } from './McpProjectAccess.mjs'
 import McpTokenManager from './McpTokenManager.mjs'
 import { callTool, INSTRUCTIONS, listTools } from './McpTools.mjs'
 
@@ -46,8 +52,8 @@ const requestSchema = z.object({
   }),
 })
 
-const downloadSchema = z.object({
-  params: z.object({ download_id: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }),
+const linkSchema = z.object({
+  params: z.object({ link_id: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }),
 })
 
 class ProtocolError extends Error {
@@ -215,6 +221,7 @@ async function handle(req, res) {
       'A valid MCP access token is required'
     )
   }
+  grant.ip = req.ip
   if (await isLimited(requestRateLimiter, grant.userId, 'userId')) {
     res.set('Retry-After', '60')
     return res.sendStatus(429)
@@ -265,45 +272,128 @@ function methodNotAllowed(req, res) {
   res.sendStatus(405)
 }
 
+async function openDownload(target, userId) {
+  if (target.kind === 'file') {
+    const { stream } = await HistoryManager.promises.requestBlobWithProjectId(
+      target.projectId,
+      target.hash
+    )
+    return stream
+  }
+  return await openOutputFile(target.projectId, userId, target, 'output.pdf')
+}
+
 async function download(req, res) {
-  const { params } = parseReq(req, downloadSchema)
-  const entry = await getDownload(params.download_id)
-  if (!entry) return res.sendStatus(404)
+  const { params } = parseReq(req, linkSchema)
+  const target = await getLink('download', params.link_id)
+  if (!target) return res.sendStatus(404)
 
   // The link ends with the token, or with the user's access to the project.
-  const grant = await McpTokenManager.getGrantById(entry.tokenId)
+  const grant = await McpTokenManager.getGrantById(target.tokenId)
   if (!grant) return res.sendStatus(404)
   let stream
   try {
-    await getProjectLevel(grant, entry.projectId)
-    stream = await openOutputFile(
-      entry.projectId,
-      grant.userId,
-      entry,
-      'output.pdf'
-    )
+    await getProjectLevel(grant, target.projectId)
+    stream = await openDownload(target, grant.userId)
   } catch (err) {
     if (!(err instanceof McpToolError)) {
-      logger.warn({ err, projectId: entry.projectId }, 'mcp: no such output')
+      logger.warn({ err, projectId: target.projectId }, 'mcp: no such output')
     }
     return res.sendStatus(404)
   }
+  res.attachment(target.filename)
   res.set({
     'Cache-Control': 'private, no-store',
-    'Content-Type': 'application/pdf',
+    'Content-Type':
+      target.kind === 'file' ? 'application/octet-stream' : 'application/pdf',
     'X-Content-Type-Options': 'nosniff',
   })
-  res.attachment(entry.filename)
   try {
     await pipeline(stream, res)
   } catch (err) {
-    logger.warn({ err, projectId: entry.projectId }, 'mcp: download aborted')
+    logger.warn({ err, projectId: target.projectId }, 'mcp: download aborted')
     res.destroy()
+  }
+}
+
+/** Counts what passes and fails above the limit. */
+function limitSize(limit) {
+  const limiter = new Transform({
+    transform(chunk, encoding, callback) {
+      limiter.size += chunk.length
+      callback(
+        limiter.size > limit
+          ? new McpToolError('The file is too large.')
+          : null,
+        chunk
+      )
+    },
+  })
+  limiter.size = 0
+  return limiter
+}
+
+async function upload(req, res) {
+  const { params } = parseReq(req, linkSchema)
+  const fail = (status, message) => {
+    // Do not wait for the rest of a body that nobody reads.
+    if (!req.complete) res.set('Connection', 'close')
+    res.status(status).type('text/plain').send(`${message}\n`)
+  }
+  // express has already read (and parsed) a body of these types.
+  if (req.is(['json', 'urlencoded'])) {
+    return fail(
+      415,
+      'Send the raw file with Content-Type: application/octet-stream, e.g. with curl -T.'
+    )
+  }
+  const target = await takeLink('upload', params.link_id)
+  const grant = target && (await McpTokenManager.getGrantById(target.tokenId))
+  if (!grant) return fail(404, 'This link is not valid any more.')
+
+  const fsPath = temporaryPath()
+  let outcome = 'ok'
+  try {
+    await requireEditor(grant, target.projectId)
+    const limiter = limitSize(Settings.maxUploadSize)
+    await pipeline(req, limiter, createWriteStream(fsPath, { mode: 0o600 }))
+    if (limiter.size === 0) throw new McpToolError('The file is empty.')
+    const { path } = await importFile({
+      projectId: target.projectId,
+      path: target.path,
+      fsPath,
+      userId: grant.userId,
+      replace: target.replace,
+    })
+    res.status(201).type('text/plain')
+    res.send(`Uploaded ${path} (${limiter.size} bytes).\n`)
+  } catch (error) {
+    const err = toToolError(error)
+    if (err instanceof McpToolError) {
+      outcome = 'refused'
+      return fail(422, `${err.message} Get a new link to try again.`)
+    }
+    outcome = 'error'
+    logger.error({ err, projectId: target.projectId }, 'mcp: upload failed')
+    fail(500, 'Upload failed.')
+  } finally {
+    await fs.rm(fsPath, { force: true })
+    logger.info(
+      {
+        userId: grant.userId,
+        tokenId: grant.tokenId,
+        projectId: target.projectId,
+        path: target.path,
+        outcome,
+      },
+      'mcp: upload'
+    )
   }
 }
 
 export default {
   handle: expressify(handle),
   download: expressify(download),
+  upload: expressify(upload),
   methodNotAllowed,
 }

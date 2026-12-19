@@ -36,8 +36,16 @@ describe('McpTools', function () {
       compile: async () => ctx.state,
       getCompileState: async () => ctx.state,
       readLog: async () => ctx.log,
-      createDownload: sinon.stub(),
     }))
+    vi.doMock('../../../app/src/McpLinks.mjs', () => ({
+      createLink: sinon.stub(),
+      LINK_MINUTES: 15,
+    }))
+    for (const name of ['Comment', 'File', 'Member', 'Project']) {
+      vi.doMock(`../../../app/src/Mcp${name}Tools.mjs`, () => ({
+        [`${name.toUpperCase()}_TOOLS`]: [],
+      }))
+    }
     vi.doMock('../../../app/src/McpDocuments.mjs', () => ({
       changeDoc: ctx.changeDoc,
       findDoc: async (_, path) => ({ path, entity: { _id: 'doc' } }),

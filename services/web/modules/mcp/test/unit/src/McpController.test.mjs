@@ -33,12 +33,24 @@ describe('McpController', function () {
     vi.doMock('../../../app/src/McpTokenManager.mjs', () => ({
       default: { getGrant: ctx.getGrant, getGrantById: sinon.stub() },
     }))
+    vi.doMock(
+      '../../../../../app/src/Features/History/HistoryManager.mjs',
+      () => ({ default: { promises: {} } })
+    )
     vi.doMock('../../../app/src/McpCompiler.mjs', () => ({
-      getDownload: sinon.stub(),
       openOutputFile: sinon.stub(),
+    }))
+    vi.doMock('../../../app/src/McpFileTools.mjs', () => ({
+      importFile: sinon.stub(),
+      temporaryPath: sinon.stub(),
+    }))
+    vi.doMock('../../../app/src/McpLinks.mjs', () => ({
+      getLink: sinon.stub(),
+      takeLink: sinon.stub(),
     }))
     vi.doMock('../../../app/src/McpProjectAccess.mjs', () => ({
       getProjectLevel: sinon.stub(),
+      requireEditor: sinon.stub(),
     }))
     vi.doMock('../../../app/src/McpTools.mjs', () => ({
       INSTRUCTIONS: 'instructions',

@@ -24,6 +24,10 @@ describe('McpDocuments', function () {
           getAllEntities: sinon.stub().resolves({
             docs: [{ path: '/sections/a.tex', doc: { _id: 'doc' } }],
             files: [{ path: '/fig.png', file: { _id: 'file' } }],
+            folders: [
+              { path: '/', folder: { _id: 'root' } },
+              { path: '/sections', folder: { _id: 'folder' } },
+            ],
           }),
         },
       },
@@ -123,6 +127,10 @@ describe('McpDocuments', function () {
     expect((await findEntity('p', 'sections/a.tex')).type).to.equal('doc')
     expect((await findEntity('p', './sections/a.tex')).type).to.equal('doc')
     expect((await findEntity('p', '/fig.png')).type).to.equal('file')
+    expect((await ctx.McpDocuments.lookUp('p', 'sections/')).type).to.equal(
+      'folder'
+    )
+    await expect(findEntity('p', 'sections')).to.be.rejectedWith(/no file/)
     await expect(findEntity('p', 'nope.tex')).to.be.rejectedWith(/no file/)
     await expect(findDoc('p', 'fig.png')).to.be.rejectedWith(/not an editable/)
   })

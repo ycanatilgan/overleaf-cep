@@ -9,8 +9,8 @@ const tokenRateLimiter = new RateLimiter('mcp-tokens', {
   points: 30,
   duration: 60,
 })
-const downloadRateLimiter = new RateLimiter('mcp-download', {
-  points: 30,
+const linkRateLimiter = new RateLimiter('mcp-link', {
+  points: 60,
   duration: 60,
 })
 
@@ -24,9 +24,14 @@ export default {
     publicApiRouter.get('/mcp', McpController.methodNotAllowed)
     publicApiRouter.delete('/mcp', McpController.methodNotAllowed)
     publicApiRouter.get(
-      '/mcp/download/:download_id',
-      RateLimiterMiddleware.rateLimit(downloadRateLimiter, { ipOnly: true }),
+      '/mcp/download/:link_id',
+      RateLimiterMiddleware.rateLimit(linkRateLimiter, { ipOnly: true }),
       McpController.download
+    )
+    publicApiRouter.put(
+      '/mcp/upload/:link_id',
+      RateLimiterMiddleware.rateLimit(linkRateLimiter, { ipOnly: true }),
+      McpController.upload
     )
 
     // For the user, in the browser.
