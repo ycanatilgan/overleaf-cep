@@ -16,6 +16,7 @@ import { openOutputFile } from './McpCompiler.mjs'
 import { McpToolError, toToolError } from './McpErrors.mjs'
 import { importFile, temporaryPath } from './McpFileTools.mjs'
 import { getLink, takeLink } from './McpLinks.mjs'
+import { RESOURCE_METADATA_URL } from './McpOAuth.mjs'
 import { getProjectLevel, requireEditor } from './McpProjectAccess.mjs'
 import McpTokenManager from './McpTokenManager.mjs'
 import { callTool, INSTRUCTIONS, listTools } from './McpTools.mjs'
@@ -209,9 +210,10 @@ async function handle(req, res) {
     if (token && (await isLimited(badTokenRateLimiter, req.ip, 'ip'))) {
       return res.sendStatus(429)
     }
+    // Tells the client where the user can connect it.
     res.set(
       'WWW-Authenticate',
-      token ? 'Bearer realm="mcp", error="invalid_token"' : 'Bearer realm="mcp"'
+      `Bearer ${token ? 'error="invalid_token", ' : ''}resource_metadata="${RESOURCE_METADATA_URL}"`
     )
     return sendError(
       res,

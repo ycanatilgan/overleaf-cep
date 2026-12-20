@@ -169,7 +169,7 @@ async function readStream(stream, limit) {
   return Buffer.concat(chunks)
 }
 
-function formatLines(content, { path: p, offset = 1, limit }) {
+function formatLines(content, { path: p, offset = 1, limit, version }) {
   const lines = content.split('\n')
   if (offset > lines.length) {
     throw new McpToolError(`"${p}" has only ${lines.length} lines.`)
@@ -183,10 +183,14 @@ function formatLines(content, { path: p, offset = 1, limit }) {
     selected.push(lines[i])
   }
   const last = offset + selected.length - 1
-  const header =
+  const details = [
     selected.length === lines.length
-      ? `${p} (${lines.length} lines)`
-      : `${p} (lines ${offset}-${last} of ${lines.length}${last < lines.length ? `; continue with offset=${last + 1}` : ''})`
+      ? `${lines.length} lines`
+      : `lines ${offset}-${last} of ${lines.length}`,
+    ...(version != null ? [`version ${version}`] : []),
+    ...(last < lines.length ? [`continue with offset=${last + 1}`] : []),
+  ]
+  const header = `${p} (${details.join('; ')})`
   // The text is a block of its own and without line numbers, so that it can be
   // copied into edit_file as it is.
   return [...text(header), ...text(selected.join('\n'))]
@@ -196,8 +200,11 @@ async function readFile(grant, args) {
   await getProjectLevel(grant, args.project_id)
   const found = await findEntity(args.project_id, args.path)
   if (found.type === 'doc') {
-    const { text: content } = await readDoc(args.project_id, found.entity._id)
-    return formatLines(content, { ...args, path: found.path })
+    const { text: content, version } = await readDoc(
+      args.project_id,
+      found.entity._id
+    )
+    return formatLines(content, { ...args, path: found.path, version })
   }
   const { stream } = await HistoryManager.promises.requestBlobWithProjectId(
     args.project_id,
@@ -285,22 +292,19 @@ async function rewriteFile(grant, args) {
   const level = await getWriteLevel(grant, args.project_id)
   const found = await findDoc(args.project_id, args.path)
   const wanted = normalizeNewlines(args.content)
-  let previous
   const result = await changeDoc({
     projectId: args.project_id,
     docId: found.entity._id,
     userId: grant.userId,
     level,
     suggest: args.suggest,
-    change: content => {
-      // On a second attempt somebody has typed in the meantime. Replacing the
-      // whole text would throw that away unseen.
-      if (previous !== undefined && previous !== content) {
+    change: (content, version) => {
+      // Replacing the whole text would silently drop what others wrote since.
+      if (version !== args.version) {
         throw new McpToolError(
-          'Somebody changed this file at the same moment. Nothing was changed. Read the file again first.'
+          'The file has changed since you read that version. Nothing was changed. Read it again and include the new text, or use edit_file.'
         )
       }
-      previous = content
       return wanted
     },
   })
@@ -535,6 +539,10 @@ const TOOLS = [
     schema: z.strictObject({
       project_id: projectId,
       path,
+      version: z
+        .number()
+        .int()
+        .describe('Version of the file you read, from read_file'),
       content: z.string().describe('The complete new text'),
       suggest,
     }),

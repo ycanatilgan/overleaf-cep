@@ -1,9 +1,13 @@
 import logger from '@overleaf/logger'
+import Settings from '@overleaf/settings'
 
 let McpModule = {}
 
 if (process.env.MCP_ENABLED === 'true') {
   logger.debug({}, 'Enabling mcp module')
+
+  // Shows the link in the account settings.
+  Settings.enableMcp = true
 
   const { default: Modules } =
     await import('../../app/src/infrastructure/Modules.mjs')

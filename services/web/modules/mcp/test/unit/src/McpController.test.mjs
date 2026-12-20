@@ -120,7 +120,9 @@ describe('McpController', function () {
     it('asks for a token', async function (ctx) {
       const res = await ctx.send({}, { authorization: undefined })
       expect(res.statusCode).to.equal(401)
-      expect(res.headers['WWW-Authenticate']).to.equal('Bearer realm="mcp"')
+      expect(res.headers['WWW-Authenticate']).to.equal(
+        'Bearer resource_metadata="https://latex.example/.well-known/oauth-protected-resource/mcp"'
+      )
     })
 
     it('refuses an invalid token', async function (ctx) {

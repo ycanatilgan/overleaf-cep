@@ -72,7 +72,7 @@ async function shouldSuggest(level, userId, projectId, asked) {
 }
 
 /**
- * Change a document with `change(text)`. When somebody else edits it at the
+ * Change a document with `change(text, version)`. When somebody else edits it at the
  * same moment, start again from their text instead of overwriting it.
  */
 export async function changeDoc({
@@ -86,7 +86,7 @@ export async function changeDoc({
   const suggest = await shouldSuggest(level, userId, projectId, asked)
   for (let attempt = 1; ; attempt++) {
     const { text: before, version } = await readDoc(projectId, docId)
-    const after = change(before)
+    const after = change(before, version)
     if (after === before) return { before, after, suggest, changed: false }
     try {
       await DocumentUpdaterHandler.promises.setDocument(

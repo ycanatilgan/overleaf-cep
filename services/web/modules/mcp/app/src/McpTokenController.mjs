@@ -9,15 +9,18 @@ import {
 } from '../../../../app/src/infrastructure/Validation.mjs'
 import McpTokenManager, { PERMISSIONS } from './McpTokenManager.mjs'
 
-const MAX_TOKENS = 20
 const MAX_PROJECTS = 200
 
+/** What the user allows an agent. */
+export const accessSchema = z.strictObject({
+  permissions: z.array(z.enum(PERMISSIONS)).default([]),
+  // null: all projects of the user, including future ones
+  projectIds: z.array(zz.objectId()).min(1).max(MAX_PROJECTS).nullable(),
+})
+
 const createTokenSchema = z.object({
-  body: z.strictObject({
+  body: accessSchema.extend({
     name: z.string().trim().min(1).max(60),
-    permissions: z.array(z.enum(PERMISSIONS)).default([]),
-    // null: all projects of the user, including future ones
-    projectIds: z.array(zz.objectId()).min(1).max(MAX_PROJECTS).nullable(),
     expiresInDays: z.number().int().min(1).max(365).default(365),
   }),
 })
@@ -26,12 +29,12 @@ const deleteTokenSchema = z.object({
   params: z.object({ token_id: zz.objectId() }),
 })
 
-async function sendSecurityAlert(user) {
+export async function sendSecurityAlert(user, what) {
   try {
     await EmailHandler.promises.sendEmail('securityAlert', {
       to: user.email,
-      actionDescribed: `a new MCP access token has been generated for your account ${user.email}`,
-      action: 'new MCP access token generated',
+      actionDescribed: `${what} your account ${user.email}`,
+      action: 'agent access (MCP) granted',
     })
   } catch (err) {
     logger.error(
@@ -49,7 +52,7 @@ async function getTokens(req, res) {
 async function createToken(req, res) {
   const { body } = parseReq(req, createTokenSchema)
   const user = SessionManager.getSessionUser(req.session)
-  if ((await McpTokenManager.countTokens(user._id)) >= MAX_TOKENS) {
+  if (await McpTokenManager.hasTooManyTokens(user._id)) {
     return res.status(403).json({ error: 'too many tokens' })
   }
   const token = await McpTokenManager.createToken(user._id, body)
@@ -62,7 +65,8 @@ async function createToken(req, res) {
     },
     'mcp: token created'
   )
-  sendSecurityAlert(user) // not awaited; logs its own errors
+  // Not awaited; logs its own errors.
+  sendSecurityAlert(user, 'a new MCP access token has been generated for')
   res.set('Cache-Control', 'no-store')
   res.status(201).json(token)
 }

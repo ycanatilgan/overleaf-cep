@@ -11,18 +11,39 @@ Enabled with `MCP_ENABLED=true`; off by default. It does not need the git bridge
 | `MCP_ENABLED` | `false` | Turns the module on |
 | `MCP_COMPILE_WAIT` | `75` | Seconds after which `compile` answers "still compiling" instead of keeping the request open. Keep it below the timeout of your reverse proxy. |
 
+## Connecting an agent
+
+Users find the address and instructions at `/user/mcp` (linked from the account
+settings). The agent opens the browser, the user logs in and chooses projects and
+permissions, and the agent receives its own token (OAuth 2.1 with PKCE). The same
+page lists the connected agents and disconnects them.
+
+| Path | Needs | |
+| --- | --- | --- |
+| `/mcp` | token | The MCP endpoint |
+| `/mcp/download/:id`, `/mcp/upload/:id` | link | File transfer |
+| `/.well-known/oauth-protected-resource[/mcp]`, `/.well-known/oauth-authorization-server` | – | Discovery |
+| `/mcp/oauth/register`, `/mcp/oauth/token`, `/mcp/oauth/revoke` | – | For OAuth clients |
+| `/user/mcp`, `/user/mcp/authorize`, `/user/mcp-tokens` | session | For the user |
+
+If the site is behind a proxy with its own login, let the paths without a session
+through; those with a session can stay behind it. The public address of the site
+(`OVERLEAF_SITE_URL`) must be the one that agents use.
+
+- Clients register themselves. Nothing is stored for them: the client id is the
+  signed registration. Client ID metadata documents are not supported, because the
+  server would have to fetch addresses given by strangers.
+- Access tokens last one hour. Refresh tokens change with every use; using an old
+  one again ends the connection. So does not using a connection for 90 days.
+- For agents that cannot open a browser, the user can create a token on the same
+  page and configure the agent to send `Authorization: Bearer olm_…`.
+
+Tokens are stored as hashes.
+
 ## Access
 
-Every request carries an MCP token: `Authorization: Bearer olm_…`. Tokens are
-created by a logged-in user and stored as a hash.
-
-| Method | Path | |
-| --- | --- | --- |
-| GET | `/user/mcp-tokens` | List tokens |
-| POST | `/user/mcp-tokens` | Create: `name`, `permissions` (see below), `projectIds` (a list, or `null` for all projects), `expiresInDays` (1–365) |
-| DELETE | `/user/mcp-tokens/:token_id` | Revoke |
-
-Every token can read and compile. `permissions` adds to that:
+Every token can read and compile. Anything more is a permission of
+its own, and none is preselected:
 
 | Permission | Allows |
 | --- | --- |
@@ -55,7 +76,9 @@ Every token can read and compile. `permissions` adds to that:
 
 Edits go through document-updater like those of the editor, so collaborators see
 them at once. They are based on a version of the document: if somebody types at
-the same moment, the edit is applied again to the new text, never over it. The
+the same moment, the edit is applied again to the new text, never over it.
+`rewrite_file` needs the version that the agent has read and is refused when the
+file has changed since. The
 history shows them as "via MCP". They can be recorded as tracked changes, and by
 default follow the track-changes setting of the project.
 

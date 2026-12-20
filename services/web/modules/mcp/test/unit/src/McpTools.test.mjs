@@ -88,17 +88,25 @@ describe('McpTools', function () {
 
   it('hides internal errors', async function (ctx) {
     ctx.changeDoc.rejects(new Error('secret'))
-    const result = await ctx.call('rewrite_file', { path: 'a', content: '' })
+    const result = await ctx.call('rewrite_file', {
+      path: 'a',
+      version: 1,
+      content: '',
+    })
     expect(result.isError).to.equal(true)
     expect(result.content[0].text).not.to.contain('secret')
   })
 
   it('does not rewrite a file that changed in between', async function (ctx) {
     ctx.changeDoc.callsFake(async ({ change }) => {
-      change('old')
-      change('old, and more')
+      expect(change('old', 7)).to.equal('x')
+      change('old, and more', 8)
     })
-    const result = await ctx.call('rewrite_file', { path: 'a', content: 'x' })
+    const result = await ctx.call('rewrite_file', {
+      path: 'a',
+      version: 7,
+      content: 'x',
+    })
     expect(result.content[0].text).to.match(/Nothing was changed/)
   })
 

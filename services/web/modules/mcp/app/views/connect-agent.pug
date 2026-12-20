@@ -1,0 +1,14 @@
+extends ../../../../app/views/layout-react
+
+block entrypointVar
+	- entrypoint = 'modules/mcp/pages/connect-agent'
+
+block vars
+	- isWebsiteRedesign = true
+
+block append meta
+	meta(name='ol-mcp' data-type='json' content=mcp)
+
+block content
+	main#main-content.content.content-alt
+		#connect-agent-root
