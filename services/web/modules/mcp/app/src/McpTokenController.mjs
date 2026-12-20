@@ -1,5 +1,6 @@
 import logger from '@overleaf/logger'
 import { expressify } from '@overleaf/promise-utils'
+import Settings from '@overleaf/settings'
 import SessionManager from '../../../../app/src/Features/Authentication/SessionManager.mjs'
 import EmailHandler from '../../../../app/src/Features/Email/EmailHandler.mjs'
 import {
@@ -35,6 +36,13 @@ export async function sendSecurityAlert(user, what) {
       to: user.email,
       actionDescribed: `${what} your account ${user.email}`,
       action: 'agent access (MCP) granted',
+      steps: [
+        { text: 'Remove the agent', url: `${Settings.siteUrl}/user/mcp` },
+        {
+          text: 'Change your password',
+          url: `${Settings.siteUrl}/user/settings`,
+        },
+      ],
     })
   } catch (err) {
     logger.error(

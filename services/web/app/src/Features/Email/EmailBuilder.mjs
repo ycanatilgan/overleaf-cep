@@ -957,6 +957,21 @@ templates.securityAlert = NoCTAEmailTemplate({
       return EmailMessageHelper.cleanHTML(m, isPlainText)
     })
 
+    // What to do about it, where that is known: [{ text, url }]
+    if (opts.steps) {
+      return [
+        `We are writing to let you know that ${actionDescribed} on ${dateFormatted} at ${timeFormatted} GMT.`,
+        ...message,
+        `If this was you, you can ignore this email.`,
+        `If this was not you, do this right away:`,
+        ...opts.steps.map(
+          ({ text, url }, i) =>
+            `${i + 1}. ${EmailMessageHelper.displayLink(text, url, isPlainText)}`
+        ),
+        `Then get in touch with our support team at ${settings.adminEmail} to report this as potentially suspicious activity on your account.`,
+      ]
+    }
+
     return [
       `We are writing to let you know that ${actionDescribed} on ${dateFormatted} at ${timeFormatted} GMT.`,
       ...message,
