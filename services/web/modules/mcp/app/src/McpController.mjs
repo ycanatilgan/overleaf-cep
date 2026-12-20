@@ -1,6 +1,6 @@
 import { createWriteStream } from 'node:fs'
 import fs from 'node:fs/promises'
-import { Transform } from 'node:stream'
+import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { expressify } from '@overleaf/promise-utils'
 import logger from '@overleaf/logger'
@@ -12,7 +12,9 @@ import {
   z,
   zz,
 } from '../../../../app/src/infrastructure/Validation.mjs'
+import { importZip, openZip } from './McpArchives.mjs'
 import { openOutputFile } from './McpCompiler.mjs'
+import { readDoc } from './McpDocuments.mjs'
 import { McpToolError, toToolError } from './McpErrors.mjs'
 import { importFile, temporaryPath } from './McpFileTools.mjs'
 import { getLink, takeLink } from './McpLinks.mjs'
@@ -263,6 +265,13 @@ async function openDownload(target, userId) {
     )
     return stream
   }
+  if (target.kind === 'doc') {
+    const { text } = await readDoc(target.projectId, target.docId)
+    return Readable.from([Buffer.from(text)])
+  }
+  if (target.kind === 'zip') {
+    return await openZip(target.projectId, target.folder)
+  }
   return await openOutputFile(target.projectId, userId, target, 'output.pdf')
 }
 
@@ -277,6 +286,13 @@ async function download(req, res) {
   let stream
   try {
     await getProjectLevel(grant, target.projectId)
+    if (
+      target.kind === 'zip' &&
+      (await isLimited('ZIP_DOWNLOAD', grant.userId, target.projectId))
+    ) {
+      res.set('Retry-After', '60')
+      return res.sendStatus(429)
+    }
     stream = await openDownload(target, grant.userId)
   } catch (err) {
     if (!(err instanceof McpToolError)) {
@@ -288,7 +304,7 @@ async function download(req, res) {
   res.set({
     'Cache-Control': 'private, no-store',
     'Content-Type':
-      target.kind === 'file' ? 'application/octet-stream' : 'application/pdf',
+      target.kind === 'pdf' ? 'application/pdf' : 'application/octet-stream',
     'X-Content-Type-Options': 'nosniff',
   })
   try {
@@ -315,6 +331,9 @@ function limitSize(limit) {
   limiter.size = 0
   return limiter
 }
+
+const listUploaded = paths =>
+  [`Uploaded ${paths.length} files:`, ...paths].join('\n')
 
 async function upload(req, res) {
   const { params } = parseReq(req, linkSchema)
@@ -344,16 +363,17 @@ async function upload(req, res) {
     const limiter = limitSize(Settings.maxUploadSize)
     await pipeline(req, limiter, createWriteStream(fsPath, { mode: 0o600 }))
     if (limiter.size === 0) throw new McpToolError('The file is empty.')
-    const path = await importFile({
+    const options = {
       projectId: target.projectId,
-      path: target.path,
       fsPath,
       userId: grant.userId,
       replace: target.replace,
-    })
+    }
+    const message = target.unzip
+      ? listUploaded(await importZip({ ...options, folder: target.path }))
+      : `Uploaded ${await importFile({ ...options, path: target.path })} (${limiter.size} bytes).`
     await showAgent(grant, target.projectId)
-    res.status(201).type('text/plain')
-    res.send(`Uploaded ${path} (${limiter.size} bytes).\n`)
+    res.status(201).type('text/plain').send(`${message}\n`)
   } catch (error) {
     const err = toToolError(error)
     if (err instanceof McpToolError) {

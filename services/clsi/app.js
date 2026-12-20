@@ -20,6 +20,7 @@ import net from 'node:net'
 import os from 'node:os'
 import ConversionController from './app/js/ConversionController.js'
 import FileUploadMiddleware from './app/js/FileUploadMiddleware.js'
+import ProjectToolsController from './app/js/ProjectToolsController.js'
 import { handleValidationError } from '@overleaf/validation-tools'
 logger.initialize('clsi')
 logger.logger.serializers.clsiRequest = LoggerSerializers.clsiRequest
@@ -108,6 +109,21 @@ app.get(
   express.json(),
   OutputController.createOutputZip
 )
+
+for (const project of [
+  '/project/:project_id',
+  '/project/:project_id/user/:user_id',
+]) {
+  app.get(
+    `${project}/build/:build_id/page/:page`,
+    ProjectToolsController.getPdfPage
+  )
+  app.post(
+    `${project}/tex-files`,
+    express.json(),
+    ProjectToolsController.findTexFiles
+  )
+}
 
 // Conversion endpoints
 // Keep old route for backwards compatibility during CLSI/web deploy transition.

@@ -41,6 +41,14 @@ describe('McpController', function () {
       '../../../../../app/src/Features/History/HistoryManager.mjs',
       () => ({ default: { promises: {} } })
     )
+    ctx.importZip = sinon.stub().resolves(['x/a.tex', 'x/b.png'])
+    vi.doMock('../../../app/src/McpArchives.mjs', () => ({
+      importZip: ctx.importZip,
+      openZip: sinon.stub(),
+    }))
+    vi.doMock('../../../app/src/McpDocuments.mjs', () => ({
+      readDoc: sinon.stub(),
+    }))
     vi.doMock('../../../app/src/McpCompiler.mjs', () => ({
       openOutputFile: sinon.stub(),
     }))

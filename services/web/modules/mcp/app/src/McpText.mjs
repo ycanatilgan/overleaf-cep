@@ -239,3 +239,95 @@ export function parseLatexLog(log) {
   }
   return { errors, warnings, badBoxes }
 }
+
+/** How many pages TeX wrote, or null. */
+export function countPages(log) {
+  const pages = [
+    ...unwrap(log)
+      .join('\n')
+      .matchAll(/^Output written on .*?\((\d+) pages?\b/gm),
+  ]
+  return pages.length ? parseInt(pages.at(-1)[1], 10) : null
+}
+
+/** What became of the bibliography in the last run: used, missing or neither. */
+export function getBibliographyState(log) {
+  const text = unwrap(log).join('\n')
+  if (/^No file \S*\.bbl\.$/m.test(text)) return 'missing'
+  return /\.bbl\b/.test(text) ? 'used' : null
+}
+
+/** Errors and warnings of the log of BibTeX or Biber. */
+export function parseBibliographyLog(log) {
+  const errors = []
+  const warnings = []
+  const lines = normalizeNewlines(log).split('\n')
+  lines.forEach((line, i) => {
+    const biber = /\b(ERROR|WARN) - (.+)$/.exec(line)
+    if (biber) {
+      const list = biber[1] === 'ERROR' ? errors : warnings
+      list.push({ file: null, line: null, message: biber[2] })
+      return
+    }
+    if (line.startsWith('Warning--')) {
+      const message = line.slice('Warning--'.length)
+      warnings.push({ file: null, line: null, message })
+      return
+    }
+    const located =
+      /^(.*)---(?:line (\d+) of file (.+)|while reading file .+)$/.exec(line)
+    if (!located) return
+    // A long message has a line of its own before this one.
+    const message = located[1] || lines[i - 1]?.trim()
+    if (!message) return
+    // Positions in generated files say nothing to the user.
+    const isSource = located[3] != null && !/\.(aux|bst)$/.test(located[3])
+    const list = /no \\citation commands/.test(message) ? warnings : errors
+    list.push({
+      file: isSource ? located[3] : null,
+      line: isSource ? parseInt(located[2], 10) : null,
+      message,
+    })
+  })
+  return { errors, warnings }
+}
+
+const QUOTED = /[`'"]([^`'"]{1,200})['"]/
+const MAX_GROUP_EXAMPLES = 10
+
+/**
+ * Join problems that differ only in a name or a number into one, e.g. all
+ * undefined citations.
+ */
+export function groupProblems(problems) {
+  const groups = new Map()
+  for (const problem of problems) {
+    const pattern = problem.message
+      .replace(new RegExp(QUOTED, 'g'), '"…"')
+      .replace(/(empty \w+ in|need .+ in) \S+$/, '$1 …')
+      .replace(/\d+(\.\d+)?/g, '…')
+    if (!groups.has(pattern)) groups.set(pattern, [])
+    groups.get(pattern).push(problem)
+  }
+  return [...groups].map(([pattern, members]) => {
+    if (members.length === 1) return members[0]
+    const examples = new Set(
+      members.map(({ file, line, message }) => {
+        const name =
+          QUOTED.exec(message)?.[1] ??
+          /(?:empty \w+ in|need .+ in) (\S+)$/.exec(message)?.[1]
+        const place = file ? `${file}:${line}` : line ? `line ${line}` : null
+        if (name) return place ? `${name} (${place})` : name
+        return place ?? message
+      })
+    )
+    const shown = [...examples].slice(0, MAX_GROUP_EXAMPLES)
+    const more = examples.size - shown.length
+    return {
+      file: null,
+      line: null,
+      message: `${members.length} × ${pattern}`,
+      examples: shown.join(', ') + (more > 0 ? ` and ${more} more` : ''),
+    }
+  })
+}

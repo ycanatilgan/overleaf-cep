@@ -1,3 +1,9 @@
+import { buffer } from 'node:stream/consumers'
+import {
+  fetchJson,
+  fetchStream,
+  RequestFailedError,
+} from '@overleaf/fetch-utils'
 import logger from '@overleaf/logger'
 import Settings from '@overleaf/settings'
 import ClsiManager from '../../../../app/src/Features/Compile/ClsiManager.mjs'
@@ -13,6 +19,7 @@ const WAIT_MS = (parseInt(process.env.MCP_COMPILE_WAIT, 10) || 75) * 1000
 const RUNNING_TTL = 11 * 60 // a compile is cut off after 10 minutes at most
 const RESULT_TTL = 60 * 60
 const MAX_LOG_BYTES = 4 * 1024 * 1024
+const CLSI_TIMEOUT_MS = 40 * 1000
 
 const stateKey = (projectId, userId) => `mcp:compile:${projectId}:${userId}`
 
@@ -40,6 +47,7 @@ async function runCompile(projectId, userId, options) {
     clsiServerId,
     hasPdf: has('output.pdf'),
     hasLog: has('output.log'),
+    hasBibliographyLog: has('output.blg'),
     validationProblems,
     seconds: timings?.compileE2E ? Math.round(timings.compileE2E / 1000) : null,
     finishedAt: new Date().toISOString(),
@@ -83,21 +91,23 @@ export async function compile(projectId, userId, options) {
   }
 }
 
+const compileUser = userId =>
+  Settings.disablePerUserCompiles ? undefined : userId
+
 export async function openOutputFile(projectId, userId, state, path) {
   return await ClsiManager.promises.getOutputFileStream(
     projectId,
-    Settings.disablePerUserCompiles ? undefined : userId,
+    compileUser(userId),
     state.clsiServerId,
     state.build,
     path
   )
 }
 
-export async function readLog(projectId, userId, state) {
-  if (!state.hasLog) return null
+async function readOutputText(projectId, userId, state, path) {
   let stream
   try {
-    stream = await openOutputFile(projectId, userId, state, 'output.log')
+    stream = await openOutputFile(projectId, userId, state, path)
   } catch (err) {
     logger.warn({ err, projectId, userId }, 'mcp: could not read compile log')
     throw new McpToolError(
@@ -112,4 +122,47 @@ export async function readLog(projectId, userId, state) {
     if (size >= MAX_LOG_BYTES) break // leaving the loop destroys the stream
   }
   return Buffer.concat(chunks).toString('utf8')
+}
+
+export async function readLog(projectId, userId, state) {
+  if (!state.hasLog) return null
+  return await readOutputText(projectId, userId, state, 'output.log')
+}
+
+/** The log of BibTeX or Biber. It can be from an earlier compile. */
+export async function readBibliographyLog(projectId, userId, state) {
+  if (!state.hasBibliographyLog) return null
+  return await readOutputText(projectId, userId, state, 'output.blg')
+}
+
+function clsiUrl(projectId, userId, path) {
+  const user = compileUser(userId)
+  return new URL(
+    `${Settings.apis.clsi.url}/project/${projectId}${user ? `/user/${user}` : ''}/${path}`
+  )
+}
+
+/** A page of the PDF as a JPEG, or null if there is no such page. */
+export async function renderPage(projectId, userId, state, page) {
+  const url = clsiUrl(projectId, userId, `build/${state.build}/page/${page}`)
+  try {
+    return await buffer(
+      await fetchStream(url, { signal: AbortSignal.timeout(CLSI_TIMEOUT_MS) })
+    )
+  } catch (err) {
+    if (!(err instanceof RequestFailedError)) throw err
+    if (err.response.status === 422) return null
+    if (err.response.status !== 404) throw err
+    throw new McpToolError('The PDF is no longer available. Compile again.')
+  }
+}
+
+/** Which of these files the TeX installation of the server has. */
+export async function findTexFiles(projectId, userId, names, image) {
+  const { found } = await fetchJson(clsiUrl(projectId, userId, 'tex-files'), {
+    method: 'POST',
+    json: { names, image },
+    signal: AbortSignal.timeout(CLSI_TIMEOUT_MS),
+  })
+  return new Set(found)
 }

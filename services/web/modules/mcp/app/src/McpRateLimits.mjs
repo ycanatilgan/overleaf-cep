@@ -14,6 +14,7 @@ const SITE_LIMITERS = {
     points: 20,
     duration: 60,
   }),
+  ZIP_DOWNLOAD: new RateLimiter('zip-download', { points: 10, duration: 60 }),
 }
 
 // For sites whose reverse proxy limits the editor's routes more strictly: it
@@ -68,10 +69,10 @@ async function isUsedUp(limiter, key, method) {
 }
 
 /**
- * Count a compile, an upload or a new project of a user. Returns whether a
+ * Count a compile, an upload, a zip download or a new project of a user. Returns whether a
  * limit was already reached. Check the access to the project first.
  *
- * @param {'COMPILE' | 'UPLOAD' | 'CREATE_PROJECT'} action
+ * @param {'COMPILE' | 'UPLOAD' | 'ZIP_DOWNLOAD' | 'CREATE_PROJECT'} action
  */
 export async function isLimited(action, userId, projectId) {
   const siteKey = projectId ? `${projectId}:${userId}` : userId
