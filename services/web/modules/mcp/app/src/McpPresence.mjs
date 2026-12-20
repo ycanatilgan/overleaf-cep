@@ -30,6 +30,10 @@ const MAX_AGE_MS = 10 * 1000
 const AGENT_SECONDS = 2 * 60
 const agentsKey = projectId => `mcp_agents:${projectId}`
 
+// Claude Code calls itself "Claude Code (name)", with the name that the user gave
+// to the connection. That says nothing to the others in the project.
+const shortName = name => (name ?? '').replace(/(?<=\S) \([^()]*\)$/, '')
+
 function parseJson(value) {
   try {
     return value ? JSON.parse(value) : null
@@ -97,7 +101,7 @@ export async function showAgent(grant, projectId, place = {}) {
       user_id: grant.userId,
       name:
         `${user.first_name ?? ''} ${user.last_name ?? ''}`.trim() || user.email,
-      agent_name: grant.agentName ?? '',
+      agent_name: shortName(grant.agentName),
       // Without the values that are undefined, also in what is sent below.
       ...JSON.parse(
         JSON.stringify({

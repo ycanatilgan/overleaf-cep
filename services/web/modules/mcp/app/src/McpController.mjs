@@ -344,7 +344,7 @@ async function upload(req, res) {
     const limiter = limitSize(Settings.maxUploadSize)
     await pipeline(req, limiter, createWriteStream(fsPath, { mode: 0o600 }))
     if (limiter.size === 0) throw new McpToolError('The file is empty.')
-    const { path } = await importFile({
+    const path = await importFile({
       projectId: target.projectId,
       path: target.path,
       fsPath,
