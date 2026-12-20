@@ -6,18 +6,20 @@ import { expressify } from '@overleaf/promise-utils'
 import logger from '@overleaf/logger'
 import Settings from '@overleaf/settings'
 import HistoryManager from '../../../../app/src/Features/History/HistoryManager.mjs'
-import { RateLimiter } from '../../../../app/src/infrastructure/RateLimiter.mjs'
 import {
   InvalidRequestError,
   parseReq,
   z,
+  zz,
 } from '../../../../app/src/infrastructure/Validation.mjs'
 import { openOutputFile } from './McpCompiler.mjs'
 import { McpToolError, toToolError } from './McpErrors.mjs'
 import { importFile, temporaryPath } from './McpFileTools.mjs'
 import { getLink, takeLink } from './McpLinks.mjs'
 import { RESOURCE_METADATA_URL } from './McpOAuth.mjs'
+import { getActiveAgents, showAgent } from './McpPresence.mjs'
 import { getProjectLevel, requireEditor } from './McpProjectAccess.mjs'
+import { isIpLimited, isLimited } from './McpRateLimits.mjs'
 import McpTokenManager from './McpTokenManager.mjs'
 import { callTool, INSTRUCTIONS, listTools } from './McpTools.mjs'
 
@@ -37,12 +39,6 @@ const HEADER_MISMATCH = -32020
 const UNSUPPORTED_VERSION = -32022
 
 const BEARER = /^Bearer\s+(\S+)$/i
-
-const requestRateLimiter = new RateLimiter('mcp', { points: 120, duration: 60 })
-const badTokenRateLimiter = new RateLimiter('mcp-bad-token', {
-  points: 30,
-  duration: 60,
-})
 
 const requestSchema = z.object({
   body: z.object({
@@ -76,16 +72,6 @@ function sendError(res, status, id, code, message, data) {
 
 function serverInfo() {
   return { name: 'overleaf-mcp', title: Settings.appName, version: '1.0.0' }
-}
-
-async function isLimited(rateLimiter, key, method) {
-  try {
-    await rateLimiter.consume(key, 1, { method })
-    return false
-  } catch (err) {
-    if (err instanceof Error) throw err
-    return true
-  }
 }
 
 // Agents send no Origin. A browser does, and then it must be this site.
@@ -207,7 +193,7 @@ async function handle(req, res) {
   const token = BEARER.exec(req.headers.authorization ?? '')?.[1]
   const grant = token ? await McpTokenManager.getGrant(token) : null
   if (!grant) {
-    if (token && (await isLimited(badTokenRateLimiter, req.ip, 'ip'))) {
+    if (token && (await isIpLimited('BAD_TOKEN', req.ip))) {
       return res.sendStatus(429)
     }
     // Tells the client where the user can connect it.
@@ -224,11 +210,6 @@ async function handle(req, res) {
     )
   }
   grant.ip = req.ip
-  if (await isLimited(requestRateLimiter, grant.userId, 'userId')) {
-    res.set('Retry-After', '60')
-    return res.sendStatus(429)
-  }
-
   let body
   try {
     body = parseReq(req, requestSchema).body
@@ -357,6 +338,9 @@ async function upload(req, res) {
   let outcome = 'ok'
   try {
     await requireEditor(grant, target.projectId)
+    if (await isLimited('UPLOAD', grant.userId, target.projectId)) {
+      throw new McpToolError('Too many uploads. Wait a minute.')
+    }
     const limiter = limitSize(Settings.maxUploadSize)
     await pipeline(req, limiter, createWriteStream(fsPath, { mode: 0o600 }))
     if (limiter.size === 0) throw new McpToolError('The file is empty.')
@@ -367,6 +351,7 @@ async function upload(req, res) {
       userId: grant.userId,
       replace: target.replace,
     })
+    await showAgent(grant, target.projectId)
     res.status(201).type('text/plain')
     res.send(`Uploaded ${path} (${limiter.size} bytes).\n`)
   } catch (error) {
@@ -393,8 +378,18 @@ async function upload(req, res) {
   }
 }
 
+const activeAgentsSchema = z.object({
+  params: z.object({ project_id: zz.objectId() }),
+})
+
+async function activeAgents(req, res) {
+  const { params } = parseReq(req, activeAgentsSchema)
+  res.json({ agents: await getActiveAgents(params.project_id) })
+}
+
 export default {
   handle: expressify(handle),
+  getActiveAgents: expressify(activeAgents),
   download: expressify(download),
   upload: expressify(upload),
   methodNotAllowed,

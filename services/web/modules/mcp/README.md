@@ -11,6 +11,21 @@ Enabled with `MCP_ENABLED=true`; off by default. It does not need the git bridge
 | `MCP_ENABLED` | `false` | Turns the module on |
 | `MCP_COMPILE_WAIT` | `75` | Seconds after which `compile` answers "still compiling" instead of keeping the request open. Keep it below the timeout of your reverse proxy. |
 
+## Rate limits
+
+Agents have no limits of their own. Compiles, uploads and new projects count
+together with what the user does in the editor, against the same limits, and
+invitations use the limit of the site as well.
+
+A reverse proxy that limits the editor's routes more strictly cannot see what a
+request to `/mcp` does. Its limits can be repeated here as `uses/seconds`, e.g.
+`15/60`; they are off by default:
+
+| Variable | Counts |
+| --- | --- |
+| `MCP_RATE_LIMIT_COMPILE`, `MCP_RATE_LIMIT_UPLOAD` | Per user |
+| `MCP_RATE_LIMIT_COMPILE_PROJECT`, `MCP_RATE_LIMIT_UPLOAD_PROJECT` | Per project |
+
 ## Connecting an agent
 
 Users find the address and instructions at `/user/mcp` (linked from the account
@@ -43,7 +58,7 @@ Tokens are stored as hashes.
 ## Access
 
 Every token can read and compile. Anything more is a permission of
-its own, and none is preselected:
+its own. The browser pages preselect all projects and permissions:
 
 | Permission | Allows |
 | --- | --- |
@@ -70,9 +85,11 @@ its own, and none is preselected:
 | Edit | `edit_file`, `rewrite_file` |
 | Files | `create_file`, `get_upload_link`, `move_file`, `delete_file` |
 | Compile | `compile`, `get_compile_result`, `get_compile_log`, `get_pdf` |
+| Check | `check_bibliography`, `count_words` |
+| History | `list_changes`, `show_change` |
 | Comments | `list_comments`, `add_comment`, `reply_comment`, `resolve_comment` |
-| Projects | `create_project`, `update_project` |
-| Members | `list_members`, `invite_member`, `set_member_role`, `remove_member` |
+| Projects | `create_project`, `copy_project`, `update_project` |
+| Members | `list_members`, `list_online`, `invite_member`, `set_member_role`, `remove_member` |
 
 Edits go through document-updater like those of the editor, so collaborators see
 them at once. They are based on a version of the document: if somebody types at
@@ -81,6 +98,11 @@ the same moment, the edit is applied again to the new text, never over it.
 file has changed since. The
 history shows them as "via MCP". They can be recorded as tracked changes, and by
 default follow the track-changes setting of the project.
+
+An agent is shown among the people who are online, with a badge, until two
+minutes after its last call, and its cursor is where it made its last edit.
+Agents are kept apart from the connections of the real-time service, which
+decide, for example, when a project is flushed.
 
 Comments are written in the user's name and end with "(via MCP)". They reuse the
 handlers of the token-api module, which need not be enabled.

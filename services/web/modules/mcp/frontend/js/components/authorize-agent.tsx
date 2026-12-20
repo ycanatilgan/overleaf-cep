@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { postJSON } from '@/infrastructure/fetch-json'
 import Notification from '@/shared/components/notification'
@@ -7,7 +6,7 @@ import useAsync from '@/shared/hooks/use-async'
 import { debugConsole } from '@/utils/debugging'
 import getMeta from '@/utils/meta'
 import { McpAccess, McpPageData } from '../../../types/api'
-import AccessFields, { isComplete, NO_ACCESS } from './access-fields'
+import AccessFields, { isComplete, useAccess } from './access-fields'
 
 type Props = {
   request: NonNullable<McpPageData['request']>
@@ -17,8 +16,8 @@ type Props = {
 /** An agent asks for access: the user decides. */
 export default function AuthorizeAgent({ request, client }: Props) {
   const { t } = useTranslation()
-  const { email, permissions } = getMeta('ol-mcp')
-  const [access, setAccess] = useState<McpAccess>(NO_ACCESS)
+  const { email } = getMeta('ol-mcp')
+  const [access, setAccess] = useAccess()
   const { isLoading, isError, isSuccess, runAsync } = useAsync<{
     redirect: string
   }>()
@@ -49,22 +48,6 @@ export default function AuthorizeAgent({ request, client }: Props) {
         />
       </div>
 
-      {!isSuccess && (
-        <div className="mb-4">
-          <OLButton
-            variant="secondary"
-            onClick={() => decide({ permissions, projectIds: null })}
-            disabled={isDone}
-            aria-describedby="mcp-allow-everything-info"
-          >
-            {t('mcp_allow_everything')}
-          </OLButton>
-          <p id="mcp-allow-everything-info" className="small mt-1">
-            {t('mcp_allow_everything_info')}
-          </p>
-        </div>
-      )}
-
       <AccessFields access={access} onChange={setAccess} disabled={isDone} />
 
       {isError && (
@@ -82,7 +65,7 @@ export default function AuthorizeAgent({ request, client }: Props) {
             disabled={isDone || !isComplete(access)}
             isLoading={isLoading}
           >
-            {t('mcp_allow_selected')}
+            {t('mcp_allow')}
           </OLButton>
           <OLButton
             variant="secondary"

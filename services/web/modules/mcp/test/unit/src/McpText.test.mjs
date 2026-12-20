@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyEdits,
+  changeEnd,
   changedLines,
   lineAt,
   parseLatexLog,
@@ -8,6 +9,18 @@ import {
 } from '../../../app/src/McpText.mjs'
 
 describe('McpText', function () {
+  describe('changeEnd', function () {
+    it('finds the end of the changed text', function () {
+      const end = (a, b) => Object.values(changeEnd(a, b))
+      expect(end('a\nb\nc', 'a\nxyz\nc')).to.deep.equal([1, 3])
+      expect(end('one two', 'one, two')).to.deep.equal([0, 4])
+      expect(end('a\nb\nc', 'a\nc')).to.deep.equal([1, 0])
+      expect(end('', 'a\nbc')).to.deep.equal([1, 2])
+      expect(end('abc', '')).to.deep.equal([0, 0])
+      expect(end('aa', 'aaa')).to.deep.equal([0, 3])
+    })
+  })
+
   describe('applyEdits', function () {
     const edit = (oldText, newText, replaceAll = false) => ({
       old_text: oldText,

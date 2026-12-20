@@ -92,6 +92,8 @@ async function toGrant(query) {
   return {
     tokenId: token._id.toString(),
     userId: token.user_id.toString(),
+    // What the agent calls itself. The name of a token is the user's own note.
+    agentName: token.refreshToken != null ? token.name : null,
     permissions: new Set(parseScope(token.scope)),
     // null: every project of the user
     projectIds: token.projectIds

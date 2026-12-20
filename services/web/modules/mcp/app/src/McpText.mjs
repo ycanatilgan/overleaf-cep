@@ -84,6 +84,23 @@ export function changedLines(before, after) {
   return { first, last: Math.max(first, b.length - end) }
 }
 
+/** Where the cursor would be after typing the change: row and column from 0. */
+export function changeEnd(before, after) {
+  const max = Math.min(before.length, after.length)
+  let start = 0
+  while (start < max && before[start] === after[start]) start++
+  let end = 0
+  while (
+    end < max - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]
+  ) {
+    end++
+  }
+  const offset = after.length - end
+  const lineStart = offset > 0 ? after.lastIndexOf('\n', offset - 1) + 1 : 0
+  return { row: lineAt(after, offset) - 1, column: offset - lineStart }
+}
+
 /** Plain text only: a regular expression from a client could block the server. */
 export function searchLines(lines, query, { caseSensitive, limit }) {
   const wanted = caseSensitive ? query : query.toLowerCase()
@@ -106,6 +123,45 @@ export function searchLines(lines, query, { caseSensitive, limit }) {
     }
   }
   return matches
+}
+
+const DIFF_CONTEXT = 80
+const MAX_DIFF_CHARS = 60 * 1000
+
+/**
+ * The changes of a diff from project-history, a list of unchanged (u), inserted
+ * (i) and deleted (d) parts, with some text around them.
+ */
+export function formatDiff(parts) {
+  const blocks = []
+  let block = null
+  let before = ''
+  let line = 1
+  parts.forEach(({ u, i, d }, index) => {
+    if (u == null) {
+      block ??= `line ${line}:\n${before}`
+      block += i != null ? `{+${i}+}` : `[-${d}-]`
+      line += (i ?? '').split('\n').length - 1
+      return
+    }
+    line += u.split('\n').length - 1
+    const isLast = index === parts.length - 1
+    if (block != null && !isLast && u.length <= 2 * DIFF_CONTEXT) {
+      block += u
+      return
+    }
+    const isLong = u.length > DIFF_CONTEXT
+    if (block != null) {
+      blocks.push(block + u.slice(0, DIFF_CONTEXT) + (isLong ? '…' : ''))
+      block = null
+    }
+    before = (isLong ? '…' : '') + u.slice(-DIFF_CONTEXT)
+  })
+  if (block != null) blocks.push(block)
+  const result = blocks.join('\n\n')
+  return result.length > MAX_DIFF_CHARS
+    ? `${result.slice(0, MAX_DIFF_CHARS)}\n… (cut off: choose revisions that are closer together)`
+    : result
 }
 
 const WRAP_LIMIT = 79 // TeX wraps log lines at this length

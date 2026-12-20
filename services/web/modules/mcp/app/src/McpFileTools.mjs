@@ -10,6 +10,7 @@ import { findEntity, lookUp, SOURCE, withoutSlash } from './McpDocuments.mjs'
 import { McpToolError } from './McpErrors.mjs'
 import { createLink, LINK_MINUTES } from './McpLinks.mjs'
 import { getProjectLevel, requireEditor } from './McpProjectAccess.mjs'
+import { isLimited } from './McpRateLimits.mjs'
 import { normalizeNewlines } from './McpText.mjs'
 import { ADD, path, projectId, READ, text, WRITE } from './McpToolKit.mjs'
 
@@ -105,6 +106,9 @@ async function createBinaryFile(grant, args, filePath) {
     throw new McpToolError(
       'Too large to be sent this way. Use get_upload_link.'
     )
+  }
+  if (await isLimited('UPLOAD', grant.userId, args.project_id)) {
+    throw new McpToolError('Too many uploads. Wait a minute.')
   }
   const fsPath = temporaryPath()
   try {

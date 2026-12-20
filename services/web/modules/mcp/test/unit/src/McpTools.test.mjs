@@ -27,10 +27,13 @@ describe('McpTools', function () {
         default: { promises },
       }))
     }
-    vi.doMock(`${APP}/infrastructure/RateLimiter.mjs`, () => ({
-      RateLimiter: class {
-        async consume() {}
-      },
+    ctx.isLimited = sinon.stub().resolves(false)
+    vi.doMock('../../../app/src/McpRateLimits.mjs', () => ({
+      isLimited: ctx.isLimited,
+    }))
+    ctx.showAgent = sinon.stub().resolves()
+    vi.doMock('../../../app/src/McpPresence.mjs', () => ({
+      showAgent: ctx.showAgent,
     }))
     vi.doMock('../../../app/src/McpCompiler.mjs', () => ({
       compile: async () => ctx.state,
@@ -41,7 +44,14 @@ describe('McpTools', function () {
       createLink: sinon.stub(),
       LINK_MINUTES: 15,
     }))
-    for (const name of ['Comment', 'File', 'Member', 'Project']) {
+    for (const name of [
+      'Analysis',
+      'Comment',
+      'File',
+      'History',
+      'Member',
+      'Project',
+    ]) {
       vi.doMock(`../../../app/src/Mcp${name}Tools.mjs`, () => ({
         [`${name.toUpperCase()}_TOOLS`]: [],
       }))
@@ -84,6 +94,31 @@ describe('McpTools', function () {
     expect(result.isError).to.equal(true)
     expect(result.content[0].text).to.match(/Invalid arguments.*edits/)
     expect(ctx.changeDoc.called).to.equal(false)
+  })
+
+  it('stops compiling at the limit', async function (ctx) {
+    await ctx.call('compile')
+    expect(ctx.isLimited.args).to.deep.equal([['COMPILE', 'user', PROJECT_ID]])
+    ctx.isLimited.resolves(true)
+    const result = await ctx.call('compile')
+    expect(result.isError).to.equal(true)
+    expect(result.content[0].text).to.match(/Too many/)
+  })
+
+  it('shows the agent where it edits', async function (ctx) {
+    ctx.changeDoc.resolves({ changed: true, before: 'a\nb', after: 'a\nbcd' })
+    await ctx.call('rewrite_file', { path: 'a', version: 1, content: 'x' })
+    expect(ctx.showAgent.args).to.deep.equal([
+      [ctx.grant, PROJECT_ID, { doc_id: 'doc', row: 1, column: 3 }],
+    ])
+  })
+
+  it('shows the agent after other calls, unless they fail', async function (ctx) {
+    await ctx.call('compile')
+    expect(ctx.showAgent.args).to.deep.equal([[ctx.grant, PROJECT_ID]])
+    ctx.isLimited.resolves(true)
+    await ctx.call('compile')
+    expect(ctx.showAgent.callCount).to.equal(1)
   })
 
   it('hides internal errors', async function (ctx) {

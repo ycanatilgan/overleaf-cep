@@ -10,7 +10,7 @@ import {
 import { useIdeReactContext } from '@/features/ide-react/context/ide-react-context'
 import { useConnectionContext } from '@/features/ide-react/context/connection-context'
 import { CursorPosition } from '@/features/ide-react/types/cursor-position'
-import { omit } from 'lodash'
+import { mergeWith, omit } from 'lodash'
 import { Doc } from '../../../../../types/doc'
 import { useFileTreeData } from '@/shared/context/file-tree-data-context'
 import { findDocEntityById } from '@/features/ide-react/util/find-doc-entity-by-id'
@@ -18,6 +18,7 @@ import useSocketListener from '@/features/ide-react/hooks/use-socket-listener'
 import useEventListener from '@/shared/hooks/use-event-listener'
 import { debugConsole } from '@/utils/debugging'
 import { getHueForUserId } from '@/shared/utils/colors'
+import { useOnlineAgents } from '@/features/ide-react/hooks/use-online-agents'
 import { useEditorOpenDocContext } from '@/features/ide-react/context/editor-open-doc-context'
 
 export type OnlineUser = {
@@ -30,6 +31,7 @@ export type OnlineUser = {
   doc?: Doc | null
   row?: number
   column?: number
+  isAgent?: boolean
 }
 
 type ConnectedUser = {
@@ -198,6 +200,17 @@ export const OnlineUsersProvider: FC<React.PropsWithChildren> = ({
     }
   }, [eventEmitter, setAllValues, setOnlineUsers, socket])
 
+  // AI agents are shown like people, but do not have a connection of their own
+  const agents = useOnlineAgents()
+  const agentValues = useMemo(
+    () => calculateValues(agents),
+    [agents, calculateValues]
+  )
+  const positionUpdateInterval = Math.min(
+    cursorUpdateInterval,
+    agentValues.cursorUpdateInterval
+  )
+
   // Track the position of the main cursor
   useEventListener(
     'cursor:editor:update',
@@ -217,12 +230,12 @@ export const OnlineUsersProvider: FC<React.PropsWithChildren> = ({
         column: currentPosition?.column,
         doc_id: currentDocumentId,
       })
-    }, cursorUpdateInterval)
+    }, positionUpdateInterval)
 
     return () => {
       window.clearTimeout(timer)
     }
-  }, [currentPosition, cursorUpdateInterval, currentDocumentId, socket])
+  }, [currentPosition, positionUpdateInterval, currentDocumentId, socket])
 
   const handleClientUpdated = useCallback(
     (client: OnlineUser) => {
@@ -252,15 +265,24 @@ export const OnlineUsersProvider: FC<React.PropsWithChildren> = ({
   const value = useMemo<OnlineUsersContextValue>(
     () => ({
       onlineUsers,
-      onlineUsersArray,
-      onlineUserCursorHighlights,
-      onlineUsersCount,
+      onlineUsersArray: [...onlineUsersArray, ...agentValues.onlineUsersArray],
+      onlineUserCursorHighlights: mergeWith(
+        {},
+        onlineUserCursorHighlights,
+        agentValues.onlineUserCursorHighlights,
+        (people?: CursorHighlight[], agents?: CursorHighlight[]) => [
+          ...(people ?? []),
+          ...(agents ?? []),
+        ]
+      ),
+      onlineUsersCount: onlineUsersCount + agentValues.onlineUsersArray.length,
     }),
     [
       onlineUsers,
       onlineUsersArray,
       onlineUserCursorHighlights,
       onlineUsersCount,
+      agentValues,
     ]
   )
 

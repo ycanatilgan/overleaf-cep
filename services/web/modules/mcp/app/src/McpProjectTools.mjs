@@ -1,29 +1,38 @@
 import Settings from '@overleaf/settings'
 import EditorController from '../../../../app/src/Features/Editor/EditorController.mjs'
 import ProjectCreationHandler from '../../../../app/src/Features/Project/ProjectCreationHandler.mjs'
-import { RateLimiter } from '../../../../app/src/infrastructure/RateLimiter.mjs'
+import ProjectDuplicator from '../../../../app/src/Features/Project/ProjectDuplicator.mjs'
+import UserGetter from '../../../../app/src/Features/User/UserGetter.mjs'
 import { z } from '../../../../app/src/infrastructure/Validation.mjs'
 import { findDoc } from './McpDocuments.mjs'
 import { McpToolError } from './McpErrors.mjs'
-import { requireEditor, requireOwner } from './McpProjectAccess.mjs'
+import {
+  getProjectLevel,
+  requireEditor,
+  requireOwner,
+} from './McpProjectAccess.mjs'
+import { isLimited } from './McpRateLimits.mjs'
 import { normalizeNewlines } from './McpText.mjs'
 import McpTokenManager from './McpTokenManager.mjs'
 import { ADD, path, projectId, text, WRITE } from './McpToolKit.mjs'
 
-const createRateLimiter = new RateLimiter('mcp-create-project', {
-  points: 20,
-  duration: 60 * 60,
-})
-
 const name = z.string().trim().min(1).max(150)
 
-async function createProject(grant, args) {
-  try {
-    await createRateLimiter.consume(grant.userId, 1, { method: 'userId' })
-  } catch (err) {
-    if (err instanceof Error) throw err
-    throw new McpToolError('Too many new projects. Try again in an hour.')
+async function limitNewProjects(grant) {
+  if (await isLimited('CREATE_PROJECT', grant.userId)) {
+    throw new McpToolError('Too many new projects. Wait a minute.')
   }
+}
+
+/** The id of a new project, which the token may use from now on. */
+async function adopt(grant, project) {
+  const id = project._id.toString()
+  if (grant.projectIds) await McpTokenManager.addProject(grant.tokenId, id)
+  return `Project id: ${id}\nIn the browser: ${Settings.siteUrl}/project/${id}`
+}
+
+async function createProject(grant, args) {
+  await limitNewProjects(grant)
   const project =
     args.main_tex == null
       ? await ProjectCreationHandler.promises.createBasicProject(
@@ -35,10 +44,28 @@ async function createProject(grant, args) {
           args.name,
           normalizeNewlines(args.main_tex).split('\n')
         )
-  const id = project._id.toString()
-  if (grant.projectIds) await McpTokenManager.addProject(grant.tokenId, id)
   return text(
-    `Created project ${JSON.stringify(args.name)} with the main document main.tex.\nProject id: ${id}\nIn the browser: ${Settings.siteUrl}/project/${id}`
+    `Created project ${JSON.stringify(args.name)} with the main document main.tex.\n${await adopt(grant, project)}`
+  )
+}
+
+async function copyProject(grant, args) {
+  await getProjectLevel(grant, args.project_id)
+  await limitNewProjects(grant)
+  const user = await UserGetter.promises.getUser(grant.userId, {
+    email: 1,
+    first_name: 1,
+    last_name: 1,
+  })
+  const project = await ProjectDuplicator.promises.duplicate(
+    user,
+    args.project_id,
+    args.name,
+    [],
+    {}
+  )
+  return text(
+    `Copied to ${JSON.stringify(args.name)}. The copy belongs to the user and is not shared.\n${await adopt(grant, project)}`
   )
 }
 
@@ -90,6 +117,19 @@ export const PROJECT_TOOLS = [
     annotations: ADD,
     permission: 'create',
     run: createProject,
+  },
+  {
+    name: 'copy_project',
+    title: 'Copy project',
+    description:
+      'Make a copy of a project with all its files, for example to try something out or as a template. Members, comments and history are not copied.',
+    schema: z.strictObject({
+      project_id: projectId,
+      name: name.describe('Name of the copy'),
+    }),
+    annotations: ADD,
+    permission: 'create',
+    run: copyProject,
   },
   {
     name: 'update_project',

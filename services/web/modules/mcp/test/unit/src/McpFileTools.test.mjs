@@ -55,6 +55,9 @@ describe('McpFileTools', function () {
       getProjectLevel: sinon.stub().resolves('owner'),
       requireEditor: ctx.requireEditor,
     }))
+    vi.doMock('../../../app/src/McpRateLimits.mjs', () => ({
+      isLimited: sinon.stub().resolves(false),
+    }))
     ctx.module = await import('../../../app/src/McpFileTools.mjs')
     ctx.run = async (name, args) => {
       const tool = ctx.module.FILE_TOOLS.find(t => t.name === name)

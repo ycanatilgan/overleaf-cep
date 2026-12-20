@@ -1,14 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import sinon from 'sinon'
 
-const INFRASTRUCTURE = '../../../../../app/src/infrastructure'
 const MODERN = '2026-07-28'
 const META = 'io.modelcontextprotocol'
 
 describe('McpController', function () {
   beforeEach(async function (ctx) {
     ctx.grant = { userId: 'user', tokenId: 'token', permissions: new Set() }
-    ctx.consume = sinon.stub().resolves()
+    ctx.isIpLimited = sinon.stub().resolves(false)
     ctx.getGrant = sinon.stub().resolves(null)
     ctx.getGrant.withArgs('good').callsFake(async () => ctx.grant)
     ctx.callTool = sinon.stub().resolves(null)
@@ -23,12 +22,9 @@ describe('McpController', function () {
         siteUrl: 'https://latex.example',
       },
     }))
-    vi.doMock(`${INFRASTRUCTURE}/RateLimiter.mjs`, () => ({
-      RateLimiter: class {
-        consume(...args) {
-          return ctx.consume(...args)
-        }
-      },
+    vi.doMock('../../../app/src/McpRateLimits.mjs', () => ({
+      isIpLimited: ctx.isIpLimited,
+      isLimited: sinon.stub().resolves(false),
     }))
     vi.doMock('../../../app/src/McpTokenManager.mjs', () => ({
       default: { getGrant: ctx.getGrant, getGrantById: sinon.stub() },
@@ -47,6 +43,10 @@ describe('McpController', function () {
     vi.doMock('../../../app/src/McpLinks.mjs', () => ({
       getLink: sinon.stub(),
       takeLink: sinon.stub(),
+    }))
+    vi.doMock('../../../app/src/McpPresence.mjs', () => ({
+      getActiveAgents: sinon.stub(),
+      showAgent: sinon.stub(),
     }))
     vi.doMock('../../../app/src/McpProjectAccess.mjs', () => ({
       getProjectLevel: sinon.stub(),
@@ -132,7 +132,7 @@ describe('McpController', function () {
     })
 
     it('slows down guessing', async function (ctx) {
-      ctx.consume.callsFake(() => Promise.reject({ msBeforeNext: 1 })) // eslint-disable-line prefer-promise-reject-errors
+      ctx.isIpLimited.withArgs('BAD_TOKEN', '192.0.2.1').resolves(true)
       const res = await ctx.send({}, { authorization: 'Bearer bad' })
       expect(res.statusCode).to.equal(429)
     })

@@ -76,7 +76,10 @@ const OnlineUserWidget = ({
   return (
     <OLTooltip
       id={id}
-      description={user.name}
+      description={
+        // An agent that only reads has no cursor to go to
+        user.isAgent && user.doc ? `${user.name}: ${user.doc.name}` : user.name
+      }
       overlayProps={{
         placement: 'bottom',
         trigger: ['hover', 'focus'],
@@ -103,9 +106,21 @@ const OnlineUserCircle = ({ user }: { user: OnlineUser }) => {
       style={{ backgroundColor }}
     >
       {character}
+      {user.isAgent && <AgentBadge />}
     </span>
   )
 }
+
+const AgentBadge = () => (
+  <svg
+    className="online-user-agent-badge"
+    viewBox="0 0 12 12"
+    aria-hidden="true"
+  >
+    <circle cx="6" cy="6" r="6" />
+    <path d="M6 1.5 7.2 4.8 10.5 6 7.2 7.2 6 10.5 4.8 7.2 1.5 6 4.8 4.8Z" />
+  </svg>
+)
 
 const OnlineUserOverflow = ({
   goToUser,

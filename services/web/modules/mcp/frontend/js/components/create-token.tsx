@@ -10,8 +10,8 @@ import OLFormGroup from '@/shared/components/ol/ol-form-group'
 import OLFormLabel from '@/shared/components/ol/ol-form-label'
 import useAsync from '@/shared/hooks/use-async'
 import { debugConsole } from '@/utils/debugging'
-import { McpAccess, McpToken } from '../../../types/api'
-import AccessFields, { isComplete, NO_ACCESS } from './access-fields'
+import { McpToken } from '../../../types/api'
+import AccessFields, { isComplete, useAccess } from './access-fields'
 
 type Created = McpToken & { accessToken: string }
 
@@ -20,14 +20,14 @@ export default function CreateToken({ onCreated }: { onCreated: () => void }) {
   const { t } = useTranslation()
   const [isOpen, setIsOpen] = useState(false)
   const [name, setName] = useState('')
-  const [access, setAccess] = useState<McpAccess>(NO_ACCESS)
+  const [access, setAccess, resetAccess] = useAccess()
   const [secret, setSecret] = useState<string | null>(null)
   const { isLoading, isError, runAsync, reset } = useAsync<Created>()
 
   const close = () => {
     setIsOpen(false)
     setName('')
-    setAccess(NO_ACCESS)
+    resetAccess()
     reset()
   }
 

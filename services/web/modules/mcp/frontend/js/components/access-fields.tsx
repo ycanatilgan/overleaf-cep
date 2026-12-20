@@ -7,8 +7,16 @@ import { McpAccess, McpPermission } from '../../../types/api'
 
 const FILTER_FROM = 8
 
-// Nothing is chosen for the user: no project and no permission.
-export const NO_ACCESS: McpAccess = { permissions: [], projectIds: [] }
+/** Everything is allowed until the user takes something away. */
+export function useAccess() {
+  const { permissions } = getMeta('ol-mcp')
+  const [access, setAccess] = useState<McpAccess>({
+    permissions,
+    projectIds: null,
+  })
+  const reset = () => setAccess({ permissions, projectIds: null })
+  return [access, setAccess, reset] as const
+}
 
 export function isComplete({ projectIds }: McpAccess) {
   return projectIds === null || projectIds.length > 0
@@ -54,6 +62,15 @@ export default function AccessFields({ access, onChange, disabled }: Props) {
         <OLFormCheckbox
           type="radio"
           name="mcp-projects"
+          id="mcp-projects-all"
+          label={t('mcp_all_projects')}
+          description={t('mcp_all_projects_info')}
+          checked={access.projectIds === null}
+          onChange={() => onChange({ ...access, projectIds: null })}
+        />
+        <OLFormCheckbox
+          type="radio"
+          name="mcp-projects"
           id="mcp-projects-selected"
           label={t('mcp_selected_projects')}
           checked={access.projectIds !== null}
@@ -93,15 +110,6 @@ export default function AccessFields({ access, onChange, disabled }: Props) {
             </div>
           </div>
         )}
-        <OLFormCheckbox
-          type="radio"
-          name="mcp-projects"
-          id="mcp-projects-all"
-          label={t('mcp_all_projects')}
-          description={t('mcp_all_projects_info')}
-          checked={access.projectIds === null}
-          onChange={() => onChange({ ...access, projectIds: null })}
-        />
       </fieldset>
 
       <fieldset disabled={disabled} className="mb-4">

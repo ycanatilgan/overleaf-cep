@@ -1,25 +1,17 @@
 import logger from '@overleaf/logger'
 import AuthenticationController from '../../../../app/src/Features/Authentication/AuthenticationController.mjs'
+import AuthorizationMiddleware from '../../../../app/src/Features/Authorization/AuthorizationMiddleware.mjs'
 import RateLimiterMiddleware from '../../../../app/src/Features/Security/RateLimiterMiddleware.mjs'
 import { RateLimiter } from '../../../../app/src/infrastructure/RateLimiter.mjs'
 import McpController from './McpController.mjs'
 import McpOAuthController from './McpOAuthController.mjs'
+import { limitByIp } from './McpRateLimits.mjs'
 import McpTokenController from './McpTokenController.mjs'
 
 const tokenRateLimiter = new RateLimiter('mcp-tokens', {
   points: 30,
   duration: 60,
 })
-const linkRateLimiter = new RateLimiter('mcp-link', {
-  points: 60,
-  duration: 60,
-})
-
-const oauthRateLimiter = new RateLimiter('mcp-oauth', {
-  points: 60,
-  duration: 60,
-})
-
 export default {
   apply(webRouter, privateApiRouter, publicApiRouter) {
     logger.debug({}, 'Init mcp router')
@@ -31,19 +23,17 @@ export default {
     publicApiRouter.delete('/mcp', McpController.methodNotAllowed)
     publicApiRouter.get(
       '/mcp/download/:link_id',
-      RateLimiterMiddleware.rateLimit(linkRateLimiter, { ipOnly: true }),
+      limitByIp('LINK'),
       McpController.download
     )
     publicApiRouter.put(
       '/mcp/upload/:link_id',
-      RateLimiterMiddleware.rateLimit(linkRateLimiter, { ipOnly: true }),
+      limitByIp('LINK'),
       McpController.upload
     )
 
     // Connecting an agent: for the agent, without a session.
-    const limitOAuth = RateLimiterMiddleware.rateLimit(oauthRateLimiter, {
-      ipOnly: true,
-    })
+    const limitOAuth = limitByIp('OAUTH')
     for (const suffix of ['', '/mcp']) {
       publicApiRouter.get(
         `/.well-known/oauth-protected-resource${suffix}`,
@@ -88,6 +78,14 @@ export default {
       '/user/mcp-tokens/:token_id',
       ...guard,
       McpTokenController.deleteToken
+    )
+
+    // For the editor: the agents to show next to the people who are online.
+    webRouter.get(
+      '/project/:project_id/mcp-agents',
+      AuthorizationMiddleware.blockRestrictedUserFromProject,
+      AuthorizationMiddleware.ensureUserCanReadProject,
+      McpController.getActiveAgents
     )
   },
 }

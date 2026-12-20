@@ -10,9 +10,12 @@ import EmailHelper from '../../../../app/src/Features/Helpers/EmailHelper.mjs'
 import ProjectAuditLogHandler from '../../../../app/src/Features/Project/ProjectAuditLogHandler.mjs'
 import LimitationsManager from '../../../../app/src/Features/Subscription/LimitationsManager.mjs'
 import TagsHandler from '../../../../app/src/Features/Tags/TagsHandler.mjs'
+import ProjectEntityHandler from '../../../../app/src/Features/Project/ProjectEntityHandler.mjs'
 import UserGetter from '../../../../app/src/Features/User/UserGetter.mjs'
 import { z } from '../../../../app/src/infrastructure/Validation.mjs'
+import { withoutSlash } from './McpDocuments.mjs'
 import { McpToolError } from './McpErrors.mjs'
+import { getActiveAgents, getOnlineUsers, showAgent } from './McpPresence.mjs'
 import { getMemberLevel, requireSharing } from './McpProjectAccess.mjs'
 import { projectId, READ, text, WRITE } from './McpToolKit.mjs'
 
@@ -88,6 +91,44 @@ async function listMembers(grant, { project_id: id }) {
     )
   }
   return text(lines.join('\n'))
+}
+
+function describePlace(paths, place) {
+  const open = paths[place?.doc_id]
+  if (!open) return 'file not known'
+  const line = Number.isInteger(place.row) ? `, line ${place.row + 1}` : ''
+  return withoutSlash(open) + line
+}
+
+async function listOnline(grant, { project_id: id }) {
+  await getMemberLevel(grant, id)
+  // Before asking where people are: an editor that is alone in a project
+  // reports its position only every few minutes.
+  await showAgent(grant, id)
+  const [people, agents, paths] = await Promise.all([
+    getOnlineUsers(id),
+    getActiveAgents(id),
+    ProjectEntityHandler.promises.getAllDocPathsFromProjectById(id),
+  ])
+  const yours = user =>
+    user.user_id === grant.userId ? ' (the user you work for)' : ''
+  const lines = [
+    ...people.map(
+      user =>
+        `${displayName(user) || 'anonymous'}${yours(user)}: ${describePlace(paths, user.cursor)}`
+    ),
+    ...agents
+      .filter(agent => agent.id !== `mcp-${grant.tokenId}`)
+      .map(
+        agent =>
+          `AI agent${agent.agent_name ? ` "${agent.agent_name}"` : ''} of ${agent.name}${yours(agent)}: ${describePlace(paths, agent)}`
+      ),
+  ]
+  return text(
+    lines.length > 0
+      ? lines.join('\n')
+      : 'Nobody else is working in this project.'
+  )
 }
 
 async function inviteMember(grant, args) {
@@ -219,6 +260,16 @@ export const MEMBER_TOOLS = [
     schema: z.strictObject({ project_id: projectId }),
     annotations: READ,
     run: listMembers,
+  },
+  {
+    name: 'list_online',
+    title: 'List who is online',
+    description:
+      'List who is working in the project right now, in which file and line: people who have it open in the editor, and other AI agents that did something in the last two minutes. Useful before larger changes: avoid the passage somebody is working on.',
+    schema: z.strictObject({ project_id: projectId }),
+    annotations: READ,
+    run: listOnline,
+    showsAgent: true,
   },
   {
     name: 'invite_member',

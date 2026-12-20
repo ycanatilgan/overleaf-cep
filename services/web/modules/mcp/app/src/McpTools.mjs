@@ -5,8 +5,8 @@ import DocumentUpdaterHandler from '../../../../app/src/Features/DocumentUpdater
 import HistoryManager from '../../../../app/src/Features/History/HistoryManager.mjs'
 import ProjectEntityHandler from '../../../../app/src/Features/Project/ProjectEntityHandler.mjs'
 import ProjectGetter from '../../../../app/src/Features/Project/ProjectGetter.mjs'
-import { RateLimiter } from '../../../../app/src/infrastructure/RateLimiter.mjs'
 import { z } from '../../../../app/src/infrastructure/Validation.mjs'
+import { ANALYSIS_TOOLS } from './McpAnalysisTools.mjs'
 import { COMMENT_TOOLS } from './McpCommentTools.mjs'
 import { compile, getCompileState, readLog } from './McpCompiler.mjs'
 import {
@@ -18,13 +18,17 @@ import {
 } from './McpDocuments.mjs'
 import { McpToolError, toToolError } from './McpErrors.mjs'
 import { FILE_TOOLS } from './McpFileTools.mjs'
+import { HISTORY_TOOLS } from './McpHistoryTools.mjs'
 import { createLink, LINK_MINUTES } from './McpLinks.mjs'
 import { MEMBER_TOOLS } from './McpMemberTools.mjs'
 import { getProjectLevel, getWriteLevel } from './McpProjectAccess.mjs'
+import { showAgent } from './McpPresence.mjs'
 import { PROJECT_TOOLS } from './McpProjectTools.mjs'
+import { isLimited } from './McpRateLimits.mjs'
 import {
   applyEdits,
   changedLines,
+  changeEnd,
   normalizeNewlines,
   parseLatexLog,
   searchLines,
@@ -43,16 +47,11 @@ const IMAGE_TYPES = {
   webp: 'image/webp',
 }
 
-const compileRateLimiter = new RateLimiter('mcp-compile', {
-  points: 10,
-  duration: 60,
-})
-
 export const INSTRUCTIONS = `Read, edit and compile the user's LaTeX projects on ${Settings.appName}.
 
 - Start with list_projects, then get_project to see the files and the main document.
 - Other people may be working in the same project. Read a file right before you change it, and make small, exact changes with edit_file instead of rewriting whole files.
-- Edits are live: collaborators see them at once. Use suggest=true when the user wants to review changes before accepting them.
+- Edits are live: collaborators see them at once. list_online shows who is working where, list_changes what was changed. Use suggest=true when the user wants to review changes before accepting them.
 - Figures and other binary files: use get_upload_link and send the file with an HTTP PUT.
 - After changing LaTeX, run compile and fix the errors you caused. No local TeX installation is needed.
 - If the project has a file named AGENTS.md, read it first and follow its writing conventions.
@@ -204,6 +203,9 @@ async function readFile(grant, args) {
       args.project_id,
       found.entity._id
     )
+    await showAgent(grant, args.project_id, {
+      doc_id: found.entity._id.toString(),
+    })
     return formatLines(content, { ...args, path: found.path, version })
   }
   const { stream } = await HistoryManager.promises.requestBlobWithProjectId(
@@ -263,6 +265,13 @@ async function searchProject(grant, args) {
   return text(found.join('\n'))
 }
 
+async function showChange(grant, args, found, { changed, before, after }) {
+  await showAgent(grant, args.project_id, {
+    doc_id: found.entity._id.toString(),
+    ...(changed ? changeEnd(before, after) : {}),
+  })
+}
+
 function describeChange(p, result) {
   if (!result.changed) return text(`${p} already has this content.`)
   const { first, last } = changedLines(result.before, result.after)
@@ -285,6 +294,7 @@ async function editFile(grant, args) {
     suggest: args.suggest,
     change: content => applyEdits(content, args.edits),
   })
+  await showChange(grant, args, found, result)
   return describeChange(found.path, result)
 }
 
@@ -308,6 +318,7 @@ async function rewriteFile(grant, args) {
       return wanted
     },
   })
+  await showChange(grant, args, found, result)
   return describeChange(found.path, result)
 }
 
@@ -382,10 +393,7 @@ async function compileProject(grant, args) {
     options.rootDoc_id = found.entity._id.toString()
     options.rootResourcePath = found.path
   }
-  try {
-    await compileRateLimiter.consume(grant.userId, 1, { method: 'userId' })
-  } catch (err) {
-    if (err instanceof Error) throw err
+  if (await isLimited('COMPILE', grant.userId, args.project_id)) {
     throw new McpToolError('Too many compiles. Wait a minute and try again.')
   }
   const state = await compile(args.project_id, grant.userId, options)
@@ -487,6 +495,7 @@ const TOOLS = [
     }),
     annotations: READ,
     run: readFile,
+    showsAgent: true,
   },
   {
     name: 'search_project',
@@ -530,6 +539,7 @@ const TOOLS = [
     annotations: WRITE,
     permission: 'write',
     run: editFile,
+    showsAgent: true,
   },
   {
     name: 'rewrite_file',
@@ -549,6 +559,7 @@ const TOOLS = [
     annotations: { ...WRITE, idempotentHint: true },
     permission: 'write',
     run: rewriteFile,
+    showsAgent: true,
   },
   {
     name: 'compile',
@@ -596,6 +607,8 @@ const TOOLS = [
     run: getPdf,
   },
   ...FILE_TOOLS,
+  ...ANALYSIS_TOOLS,
+  ...HISTORY_TOOLS,
   ...PROJECT_TOOLS,
   ...COMMENT_TOOLS,
   ...MEMBER_TOOLS,
@@ -638,7 +651,12 @@ export async function callTool(grant, name, args) {
   const startedAt = Date.now()
   let outcome = 'ok'
   try {
-    return { content: await tool.run(grant, parsed.data) }
+    const content = await tool.run(grant, parsed.data)
+    // Only now is it certain that the user has access to the project.
+    if (parsed.data.project_id && !tool.showsAgent) {
+      await showAgent(grant, parsed.data.project_id)
+    }
+    return { content }
   } catch (error) {
     const err = toToolError(error)
     if (err instanceof McpToolError) {
