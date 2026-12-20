@@ -50,6 +50,13 @@ describe('McpPresence', function () {
     ])
   })
 
+  it('leaves out the name that the user gave to the connection', async function (ctx) {
+    ctx.grant.agentName = 'Claude Code (my-latex)'
+    await ctx.presence.showAgent(ctx.grant, 'p')
+    const [agent] = await ctx.presence.getActiveAgents('p')
+    expect(agent.agent_name).to.equal('Claude Code')
+  })
+
   it('keeps the place until the agent moves to another document', async function (ctx) {
     const { showAgent, getActiveAgents } = ctx.presence
     const place = { doc_id: 'd', row: 3, column: 0 }

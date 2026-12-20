@@ -1,3 +1,6 @@
+import os from 'node:os'
+import path from 'node:path'
+import { Readable } from 'node:stream'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import sinon from 'sinon'
 
@@ -10,6 +13,7 @@ describe('McpController', function () {
     ctx.isIpLimited = sinon.stub().resolves(false)
     ctx.getGrant = sinon.stub().resolves(null)
     ctx.getGrant.withArgs('good').callsFake(async () => ctx.grant)
+    ctx.takeLink = sinon.stub().resolves(null)
     ctx.callTool = sinon.stub().resolves(null)
     ctx.callTool.withArgs(sinon.match.any, 'read_file').resolves({
       content: [{ type: 'text', text: 'hi' }],
@@ -19,6 +23,7 @@ describe('McpController', function () {
       default: {
         appName: 'Test',
         allowedOrigins: ['https://latex.example'],
+        maxUploadSize: 1024,
         siteUrl: 'https://latex.example',
       },
     }))
@@ -27,7 +32,10 @@ describe('McpController', function () {
       isLimited: sinon.stub().resolves(false),
     }))
     vi.doMock('../../../app/src/McpTokenManager.mjs', () => ({
-      default: { getGrant: ctx.getGrant, getGrantById: sinon.stub() },
+      default: {
+        getGrant: ctx.getGrant,
+        getGrantById: sinon.stub().callsFake(async () => ctx.grant),
+      },
     }))
     vi.doMock(
       '../../../../../app/src/Features/History/HistoryManager.mjs',
@@ -37,12 +45,14 @@ describe('McpController', function () {
       openOutputFile: sinon.stub(),
     }))
     vi.doMock('../../../app/src/McpFileTools.mjs', () => ({
-      importFile: sinon.stub(),
-      temporaryPath: sinon.stub(),
+      // Like the real one, it answers with the path as it was stored.
+      importFile: async ({ path: wanted }) => wanted,
+      temporaryPath: () =>
+        path.join(os.tmpdir(), `mcp-test-${crypto.randomUUID()}`),
     }))
     vi.doMock('../../../app/src/McpLinks.mjs', () => ({
       getLink: sinon.stub(),
-      takeLink: sinon.stub(),
+      takeLink: ctx.takeLink,
     }))
     vi.doMock('../../../app/src/McpPresence.mjs', () => ({
       getActiveAgents: sinon.stub(),
@@ -90,6 +100,27 @@ describe('McpController', function () {
           res,
           reject
         )
+      })
+      return res
+    }
+    ctx.upload = async content => {
+      const req = Object.assign(Readable.from([Buffer.from(content)]), {
+        params: { link_id: 'a'.repeat(43) },
+        is: () => false,
+      })
+      const res = { statusCode: 200, body: undefined }
+      await new Promise((resolve, reject) => {
+        res.set = () => res
+        res.type = () => res
+        res.status = code => {
+          res.statusCode = code
+          return res
+        }
+        res.send = value => {
+          res.body = value
+          resolve()
+        }
+        controller.upload(req, res, reject)
       })
       return res
     }
@@ -237,6 +268,20 @@ describe('McpController', function () {
       const res = await ctx.modern('nope')
       expect(res.statusCode).to.equal(404)
       expect(res.body.error.code).to.equal(-32601)
+    })
+  })
+
+  describe('uploads', function () {
+    it('say what was stored', async function (ctx) {
+      ctx.takeLink.resolves({ projectId: 'project', path: 'img/a.png' })
+      const res = await ctx.upload('12345')
+      expect(res.statusCode).to.equal(201)
+      expect(res.body).to.equal('Uploaded img/a.png (5 bytes).\n')
+    })
+
+    it('need a valid link', async function (ctx) {
+      const res = await ctx.upload('12345')
+      expect(res.statusCode).to.equal(404)
     })
   })
 
