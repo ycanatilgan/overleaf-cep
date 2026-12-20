@@ -9,12 +9,23 @@ import getMeta from '@/utils/meta'
 import { McpPermission, McpToken } from '../../../types/api'
 import CreateToken from './create-token'
 
-const SERVER_NAME = 'latex'
+/** The name of this site as agents can use it: "My LaTeX" is "my-latex". */
+function getServerName() {
+  const { appName } = getMeta('ol-ExposedSettings')
+  const name = appName
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return name || 'latex'
+}
 
 /** How to connect an agent, and which ones are connected. */
 export default function ManageAgents() {
   const { t } = useTranslation()
   const { url } = getMeta('ol-mcp')
+  const serverName = getServerName()
   const [tokens, setTokens] = useState<McpToken[] | null>(null)
   const [failed, setFailed] = useState(false)
 
@@ -55,14 +66,14 @@ export default function ManageAgents() {
       </p>
       <Copyable
         id="mcp-claude-code"
-        content={`claude mcp add --transport http ${SERVER_NAME} ${url}`}
+        content={`claude mcp add --transport http --scope user ${serverName} ${url}`}
       />
       <p className="mb-1 mt-2">
         <strong>Codex</strong>
       </p>
       <Copyable
         id="mcp-codex"
-        content={`codex mcp add ${SERVER_NAME} --url ${url}`}
+        content={`codex mcp add ${serverName} --url ${url}`}
       />
       <p className="mt-2">{t('mcp_how_to_other')}</p>
 
