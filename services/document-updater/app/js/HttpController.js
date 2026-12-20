@@ -245,13 +245,21 @@ const setDocSchema = z.object({
     user_id: zz.objectId().nullish(),
     undoing: z.boolean().optional(),
     trackChanges: z.boolean().optional(),
+    version: z.number().int().nonnegative().optional(),
   }),
 })
 
 async function setDoc(req, res) {
   const { params, body } = parseReq(req, setDocSchema, { logOnly: true })
   const { project_id: projectId, doc_id: docId } = params
-  const { lines, source, user_id: userId, undoing, trackChanges } = body
+  const {
+    lines,
+    source,
+    user_id: userId,
+    undoing,
+    trackChanges,
+    version,
+  } = body
   if (trackChanges && !userId) {
     return res.status(400).send('track changes requires a user id')
   }
@@ -278,7 +286,8 @@ async function setDoc(req, res) {
     userId,
     undoing,
     true,
-    trackChanges
+    trackChanges,
+    version
   )
   timer.done()
   logger.debug({ projectId, docId }, 'set doc via http')

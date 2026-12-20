@@ -49,6 +49,24 @@ describe('<OnlineUsersWidget />', function () {
     })
   })
 
+  describe('with an AI agent', function () {
+    it('shows a badge, and the file in the tooltip', async function () {
+      const [person, agent] = makeUsers(2)
+      const doc = { _id: 'doc', name: 'main.tex' }
+      const { container } = render(
+        <OnlineUsersWidget
+          {...defaultProps}
+          onlineUsers={[person, { ...agent, isAgent: true, doc }]}
+        />
+      )
+      expect(
+        container.querySelectorAll('.online-user-agent-badge')
+      ).to.have.length(1)
+      fireEvent.mouseOver(screen.getByText('b'))
+      await screen.findByRole('tooltip', { name: 'bob: main.tex' })
+    })
+  })
+
   describe('with 5 users', function () {
     const props = {
       ...defaultProps,

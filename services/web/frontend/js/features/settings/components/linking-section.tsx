@@ -23,6 +23,9 @@ const gitlabSyncEnabled = getMeta('ol-ExposedSettings').gitlabSyncEnabled
 const giteaSyncEnabled = getMeta('ol-ExposedSettings').giteaSyncEnabled
 const nextcloudSyncEnabled = getMeta('ol-ExposedSettings').nextcloudSyncEnabled
 const zoteroEnabled = getMeta('ol-ExposedSettings').zoteroEnabled
+const mcpWidgets = getMeta('ol-mcpEnabled')
+  ? (importOverleafModules('mcpSettings') as any[])
+  : []
 
 const availableIntegrationLinkingWidgets = allAvailableIntegrationLinkingWidgets.filter(
   ({ path }) =>
@@ -98,7 +101,8 @@ function LinkingSection() {
     !haslangFeedbackLinkingWidgets &&
     !hasIntegrationLinkingSection &&
     !hasReferencesLinkingSection &&
-    !hasSSOLinkingSection
+    !hasSSOLinkingSection &&
+    !mcpWidgets.length
   ) {
     return null
   }
@@ -117,6 +121,16 @@ function LinkingSection() {
               />
             )
           )}
+        </>
+      ) : null}
+      {mcpWidgets.length ? (
+        <>
+          <h3 id="agents">{t('mcp_connect_agent')}</h3>
+          <div className="settings-widgets-container">
+            {mcpWidgets.map(({ import: { default: Widget }, path }) => (
+              <Widget key={path} />
+            ))}
+          </div>
         </>
       ) : null}
       {hasIntegrationLinkingSection ? (

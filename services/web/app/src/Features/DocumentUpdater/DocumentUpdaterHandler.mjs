@@ -107,7 +107,8 @@ async function setDocument(
   userId,
   docLines,
   source,
-  trackChanges = false
+  trackChanges = false,
+  expectedVersion = null
 ) {
   const maybeJson = await fetchString(
     `${BASE_URL}/project/${projectId}/doc/${docId}`,
@@ -118,6 +119,7 @@ async function setDocument(
         source,
         user_id: userId,
         trackChanges,
+        ...(expectedVersion != null && { version: expectedVersion }),
       },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }

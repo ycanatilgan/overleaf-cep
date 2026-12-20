@@ -2,12 +2,14 @@
   --online-users-border-color: var(--bg-dark-primary);
   --online-users-text-color: var(--content-primary);
   --online-users-overflow-button-background-color: var(--bg-light-secondary);
+  --online-users-badge-color: var(--content-primary-dark);
 }
 
 @include theme('light') {
   --online-users-border-color: var(--bg-light-primary);
   --online-users-text-color: var(--content-primary);
   --online-users-overflow-button-background-color: var(--bg-light-secondary);
+  --online-users-badge-color: var(--content-primary);
 }
 
 .online-users-row {
@@ -92,6 +94,25 @@
     box-sizing: border-box;
     display: inline-block;
     text-transform: uppercase;
+    position: relative;
+  }
+
+  // Marks the circle of an AI agent. On the left, because the next circle
+  // covers the right side.
+  .online-user-agent-badge {
+    position: absolute;
+    left: -4px;
+    bottom: -4px;
+    width: 12px;
+    height: 12px;
+
+    circle {
+      fill: var(--online-users-border-color);
+    }
+
+    path {
+      fill: var(--online-users-badge-color);
+    }
   }
 
   .online-user-circle-light-font {

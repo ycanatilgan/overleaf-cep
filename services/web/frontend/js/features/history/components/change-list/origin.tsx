@@ -13,6 +13,8 @@ function Origin({ origin }: Pick<LoadedUpdate['meta'], 'origin'>) {
   if (origin?.kind === 'gitlab') result = t('history_entry_origin_gitlab')
   if (origin?.kind === 'gitea') result = t('history_entry_origin_gitea')
 
+  if (origin?.kind === 'mcp') result = t('history_entry_origin_mcp')
+
   if (result) {
     return <span className="history-version-origin">({result})</span>
   }

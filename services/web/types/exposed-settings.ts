@@ -19,6 +19,7 @@ export type ExposedSettings = {
   hasLinkedProjectOutputFileFeature: boolean
   hasSamlBeta?: boolean
   hasSamlFeature: boolean
+  mcpEnabled?: boolean
   hotjarId?: string
   hotjarVersion?: string
   ieeeBrandId: number

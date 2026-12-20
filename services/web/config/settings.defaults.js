@@ -1182,6 +1182,12 @@ module.exports = {
         '../modules/git-bridge/frontend/js/widget/components/git-integration-widget.tsx'
       )
     ],
+    mcpSettings: [
+      Path.resolve(
+        __dirname,
+        '../modules/mcp/frontend/js/components/settings-widget.tsx'
+      ),
+    ],
     managedGroupSubscriptionEnrollmentNotification: [],
     managedGroupEnrollmentInvite: [],
     ssoCertificateInfo: [],
@@ -1299,6 +1305,7 @@ module.exports = {
     'template-gallery',
     'git-bridge',
     'token-api',
+    'mcp',
     'git-sync/github',
     'git-sync/gitlab',
     'git-sync/gitea',

@@ -446,6 +446,35 @@ describe('DocumentManager', function () {
           .resolves()
       })
 
+      describe('with an expected version', function () {
+        beforeEach(function () {
+          this.setDocWithVersion = version =>
+            this.DocumentManager.promises.setDoc(
+              this.project_id,
+              this.doc_id,
+              this.afterLines,
+              this.source,
+              this.user_id,
+              false,
+              true,
+              false,
+              version
+            )
+        })
+
+        it('should apply the change to that version', async function () {
+          await this.setDocWithVersion(this.version)
+          this.UpdateManager.promises.applyUpdate.called.should.equal(true)
+        })
+
+        it('should not overwrite a newer version', async function () {
+          await expect(
+            this.setDocWithVersion(this.version - 1)
+          ).to.be.rejectedWith('document changed')
+          this.UpdateManager.promises.applyUpdate.called.should.equal(false)
+        })
+      })
+
       describe('when not loaded but with the same content', function () {
         beforeEach(async function () {
           this.DiffCodec.diffAsShareJsOp.returns([])
