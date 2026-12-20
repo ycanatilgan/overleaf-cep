@@ -775,6 +775,19 @@ describe('EmailBuilder', function () {
             expect(ctx.email.text).to.contain(ctx.message)
           })
         })
+
+        it('should link to the steps in opts.steps', function (ctx) {
+          const url = 'https://example.com/user/settings'
+          const { html, text } = ctx.EmailBuilder.buildEmail('securityAlert', {
+            ...ctx.opts,
+            steps: [{ text: 'Change your password', url }],
+          })
+          expect(cheerio.load(html)(`a[href="${url}"]`).text()).to.equal(
+            'Change your password'
+          )
+          expect(text).to.contain(`1. Change your password (${url})`)
+          expect(text).to.contain('support team')
+        })
       })
 
       describe('welcomeWithoutCTA', function () {
