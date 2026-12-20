@@ -1,3 +1,4 @@
+import Path from 'node:path'
 import { text as readText } from 'node:stream/consumers'
 import { RequestFailedError } from '@overleaf/fetch-utils'
 import CompileManager from '../../../../app/src/Features/Compile/CompileManager.mjs'
@@ -6,7 +7,9 @@ import HistoryManager from '../../../../app/src/Features/History/HistoryManager.
 import ProjectEntityHandler from '../../../../app/src/Features/Project/ProjectEntityHandler.mjs'
 import Settings from '@overleaf/settings'
 import { z } from '../../../../app/src/infrastructure/Validation.mjs'
-import { checkBibliography } from './McpBibliography.mjs'
+import ProjectGetter from '../../../../app/src/Features/Project/ProjectGetter.mjs'
+import { checkBibliography, findBibliographyFiles } from './McpBibliography.mjs'
+import { findTexFiles } from './McpCompiler.mjs'
 import { findDoc, withoutSlash } from './McpDocuments.mjs'
 import { McpToolError } from './McpErrors.mjs'
 import { getProjectLevel } from './McpProjectAccess.mjs'
@@ -14,6 +17,7 @@ import { path, projectId, READ, text } from './McpToolKit.mjs'
 
 const MAX_LISTED = 100
 const MAX_PLACES = 3
+const MAX_FILES = 50 // that the compile service looks up at once
 
 function formatKeys(title, entries) {
   if (entries.length === 0) return []
@@ -26,6 +30,50 @@ function formatKeys(title, entries) {
     }),
     ...(entries.length > MAX_LISTED ? ['…'] : []),
   ]
+}
+
+/**
+ * The style and .bib files that neither the project nor TeX Live has. TeX looks
+ * for them next to the main document.
+ */
+async function findMissingFiles(grant, id, sources, docs, files) {
+  const allPaths = [...Object.keys(docs), ...Object.keys(files)].map(
+    withoutSlash
+  )
+  const places = new Map()
+  for (const { path: source, text: content } of sources) {
+    if (!/\.(tex|ltx)$/i.test(source)) continue
+    for (const { name, line } of findBibliographyFiles(content)) {
+      const key = Path.posix.normalize(name)
+      if (!places.has(key)) places.set(key, [])
+      places.get(key).push(`${source}:${line}`)
+    }
+  }
+  const { rootDoc_id: rootId, imageName } =
+    await ProjectGetter.promises.getProject(id, { rootDoc_id: 1, imageName: 1 })
+  const rootPath = Object.keys(docs).find(
+    p => docs[p]._id.toString() === rootId?.toString()
+  )
+  const rootFolder = Path.posix.dirname(withoutSlash(rootPath ?? ''))
+  const missing = [...places.keys()]
+    .filter(name => !allPaths.includes(Path.posix.join(rootFolder, name)))
+    .slice(0, MAX_FILES)
+  // TeX Live has no folders that a document could name.
+  const names = missing.filter(name => /^\w[\w.+-]{0,200}$/.test(name))
+  const onServer = names.length
+    ? await findTexFiles(id, grant.userId, names, imageName ?? undefined)
+    : new Set()
+  return missing
+    .filter(name => !onServer.has(name))
+    .map(name => {
+      const elsewhere = allPaths.find(
+        p => Path.posix.basename(p) === Path.posix.basename(name)
+      )
+      return {
+        key: elsewhere ? `${name} (but there is ${elsewhere})` : name,
+        places: places.get(name),
+      }
+    })
 }
 
 async function checkCitations(grant, { project_id: id }) {
@@ -47,8 +95,13 @@ async function checkCitations(grant, { project_id: id }) {
   }
 
   const result = checkBibliography(sources)
+  const missingFiles = await findMissingFiles(grant, id, sources, docs, files)
   const lines = [
     `${result.cited} keys cited, ${result.defined} entries defined.`,
+    ...formatKeys(
+      'Files that neither the project nor the TeX installation has',
+      missingFiles
+    ),
     ...formatKeys('Cited but not defined', result.missing),
     ...formatKeys('Defined more than once', result.duplicates),
     ...formatKeys('Defined but never cited', result.unused),
@@ -57,6 +110,7 @@ async function checkCitations(grant, { project_id: id }) {
     lines.push('', 'All entries are cited with \\nocite{*}.')
   }
   if (
+    !missingFiles.length &&
     !result.missing.length &&
     !result.duplicates.length &&
     !result.unused.length
@@ -106,7 +160,7 @@ export const ANALYSIS_TOOLS = [
     name: 'check_bibliography',
     title: 'Check bibliography',
     description:
-      'Compare the citations in the .tex files with the .bib files (and \\bibitem): keys that are cited but not defined, defined twice, or never cited. Faster than compiling. Files that are not part of the main document are included.',
+      'Compare the citations in the .tex files with the .bib files (and \\bibitem): keys that are cited but not defined, defined twice, or never cited. Also finds bibliography styles and .bib files that do not exist. Faster than compiling. Files that are not part of the main document are included.',
     schema: z.strictObject({ project_id: projectId }),
     annotations: READ,
     run: checkCitations,

@@ -60,6 +60,42 @@ export function findBibEntries(text) {
     .map(match => ({ key: match[2], line: lineAt(text, match.index) }))
 }
 
+const FILE_COMMANDS =
+  /\\(bibliographystyle|bibliography|addbibresource|usepackage|RequirePackage)\s{0,10}(?:\[([^\]]{0,2000})\]\s{0,10})?\{([^{}]{0,2000})\}/g
+const BIBLATEX_STYLE =
+  /(?:^|,)\s*(style|bibstyle|citestyle)\s*=\s*\{?([^,{}]+)/g
+
+const withExtension = (name, extension) =>
+  name.toLowerCase().endsWith(extension) ? name : name + extension
+
+/** The style and .bib files that a source needs for its bibliography. */
+export function findBibliographyFiles(source) {
+  const text = withoutComments(source)
+  const found = []
+  for (const match of text.matchAll(FILE_COMMANDS)) {
+    const [, command, options = '', argument] = match
+    const names = splitKeys(argument)
+    const line = lineAt(text, match.index)
+    if (command === 'bibliographystyle') {
+      found.push(...names.map(n => ({ name: withExtension(n, '.bst'), line })))
+    } else if (command === 'bibliography') {
+      found.push(...names.map(n => ({ name: withExtension(n, '.bib'), line })))
+    } else if (command === 'addbibresource') {
+      // Nothing can be said about an address.
+      if (/location\s*=\s*remote/.test(options)) continue
+      found.push(...names.map(name => ({ name, line })))
+    } else if (names.includes('biblatex')) {
+      for (const [, option, value] of options.matchAll(BIBLATEX_STYLE)) {
+        const style = value.trim()
+        if (!style || style.includes('\\')) continue
+        if (option !== 'citestyle') found.push({ name: `${style}.bbx`, line })
+        if (option !== 'bibstyle') found.push({ name: `${style}.cbx`, line })
+      }
+    }
+  }
+  return found
+}
+
 /**
  * Compare what is cited with what is defined.
  *

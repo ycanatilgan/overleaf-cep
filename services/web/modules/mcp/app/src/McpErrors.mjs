@@ -11,6 +11,9 @@ const KNOWN_ERRORS = {
   FileTooLargeError: () => 'The file is too large.',
   ProjectSizeLimitError: () =>
     'The files of this project would exceed the size limit.',
+  InvalidZipFileError: () => 'This is not a valid zip file.',
+  EmptyZipFileError: () => 'The zip has no files.',
+  ZipContentsTooLargeError: () => 'The contents of the zip are too large.',
   UnsupportedFileTypeError: () =>
     'This type of file cannot be the main document.',
 }

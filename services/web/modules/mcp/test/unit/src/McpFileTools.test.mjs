@@ -10,6 +10,7 @@ describe('McpFileTools', function () {
       'main.tex': { type: 'doc', path: 'main.tex', entity: { _id: 'main' } },
       'a.tex': { type: 'doc', path: 'a.tex', entity: { _id: 'a' } },
       img: { type: 'folder', path: 'img', entity: { _id: 'img' } },
+      'fig.png': { type: 'file', path: 'fig.png', entity: { hash: 'h' } },
     }
     ctx.editor = {
       addDoc: sinon.stub().resolves(),
@@ -42,7 +43,6 @@ describe('McpFileTools', function () {
     }))
     vi.doMock('../../../app/src/McpDocuments.mjs', () => ({
       SOURCE: 'mcp',
-      findEntity: sinon.stub(),
       lookUp: async (_, path) =>
         ctx.entities[path.replace(/^\/+|\/+$/g, '')] ?? null,
       withoutSlash: path => path.replace(/^\.?\/+/, ''),
@@ -71,6 +71,7 @@ describe('McpFileTools', function () {
     ctx.requireEditor.rejects(new Error('no access'))
     const calls = {
       create_file: { path: 'b.tex', content: '' },
+      create_folder: { path: 'x' },
       get_upload_link: { path: 'b.png' },
       move_file: { path: 'a.tex', new_path: 'b.tex' },
       delete_file: { path: 'a.tex' },
@@ -187,5 +188,50 @@ describe('McpFileTools', function () {
       'mcp',
       'user',
     ])
+  })
+
+  it('creates an empty file and an empty folder', async function (ctx) {
+    await ctx.run('create_file', { path: 'empty.tex' })
+    expect(ctx.editor.addDoc.firstCall.args[3]).to.deep.equal([''])
+    ctx.editor.mkdirp.resetHistory()
+    await ctx.run('create_folder', { path: 'x/y/' })
+    expect(ctx.editor.mkdirp.args).to.deep.equal([[PROJECT_ID, '/x/y', 'user']])
+    await expect(ctx.run('create_folder', { path: 'img' })).to.be.rejectedWith(
+      /already exists/
+    )
+    await expect(ctx.run('create_folder', { path: '../x' })).to.be.rejectedWith(
+      /not a valid path/
+    )
+  })
+
+  it('gives a link to upload a zip', async function (ctx) {
+    const folders = { '/': '', img: 'img', 'new/one/': 'new/one' }
+    for (const [path, folder] of Object.entries(folders)) {
+      await ctx.run('get_upload_link', { path, unzip: true })
+      const [, target] = ctx.createLink.lastCall.args
+      expect(target).to.include({ path: folder, unzip: true, replace: false })
+    }
+    await expect(
+      ctx.run('get_upload_link', { path: 'a.tex', unzip: true })
+    ).to.be.rejectedWith(/not a folder/)
+    await expect(
+      ctx.run('get_upload_link', { path: 'a/../..', unzip: true })
+    ).to.be.rejectedWith(/not a valid path/)
+  })
+
+  it('gives links to download files and folders', async function (ctx) {
+    const expected = [
+      ['a.tex', { kind: 'doc', docId: 'a', filename: 'a.tex' }],
+      ['fig.png', { kind: 'file', hash: 'h', filename: 'fig.png' }],
+      ['img', { kind: 'zip', folder: 'img', filename: 'img.zip' }],
+      [undefined, { kind: 'zip', folder: '', filename: 'project.zip' }],
+    ]
+    for (const [path, target] of expected) {
+      await ctx.run('get_file_link', { path })
+      expect(ctx.createLink.lastCall.args[1]).to.include(target)
+    }
+    await expect(ctx.run('get_file_link', { path: 'no' })).to.be.rejectedWith(
+      /no file or folder/
+    )
   })
 })

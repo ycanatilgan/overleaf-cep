@@ -14,6 +14,9 @@ describe('McpTools', function () {
     }
     ctx.state = { state: 'done', status: 'success', build: 'b', hasPdf: true }
     ctx.log = ''
+    ctx.bibliographyLog = null
+    ctx.renderPage = sinon.stub().resolves(Buffer.from('jpeg'))
+    vi.stubEnv('ENABLE_PDF_CONVERSIONS', 'true')
     ctx.changeDoc = sinon.stub().resolves({ changed: false })
 
     const features = {
@@ -39,6 +42,8 @@ describe('McpTools', function () {
       compile: async () => ctx.state,
       getCompileState: async () => ctx.state,
       readLog: async () => ctx.log,
+      readBibliographyLog: async () => ctx.bibliographyLog,
+      renderPage: ctx.renderPage,
     }))
     vi.doMock('../../../app/src/McpLinks.mjs', () => ({
       createLink: sinon.stub(),
@@ -162,6 +167,85 @@ describe('McpTools', function () {
     it('says when it takes longer', async function (ctx) {
       ctx.state = { state: 'running', startedAt: 'now' }
       expect(await run(ctx)).to.match(/^Still compiling/)
+    })
+  })
+
+  describe('the bibliography in a compile result', function () {
+    const run = async ctx => (await ctx.call('compile')).content[0].text
+
+    it('is not a success when BibTeX fails', async function (ctx) {
+      ctx.log = '(./output.bbl)'
+      ctx.bibliographyLog =
+        "I couldn't open style file x.bst\n---line 5 of file output.aux"
+      const text = await run(ctx)
+      expect(text).to.match(/^Compiled with errors/)
+      expect(text).to.contain("I couldn't open style file x.bst")
+    })
+
+    it('is an error when it was not created', async function (ctx) {
+      ctx.log = 'No file output.bbl.'
+      const text = await run(ctx)
+      expect(text).to.match(/^Compiled with errors/)
+      expect(text).to.contain('check_bibliography')
+    })
+
+    it('ignores a log that is left over', async function (ctx) {
+      ctx.log = '(./main.tex)'
+      ctx.bibliographyLog =
+        "I couldn't open style file x.bst---line 5 of file a"
+      expect(await run(ctx)).to.match(/^Compiled successfully/)
+    })
+  })
+
+  describe('get_compile_log', function () {
+    const read = async (ctx, args) =>
+      (await ctx.call('get_compile_log', args)).content.map(c => c.text)
+
+    beforeEach(function (ctx) {
+      ctx.log = Array.from({ length: 300 }, (_, i) => `l${i + 1}`).join('\n')
+    })
+
+    it('reads from the end unless told where to start', async function (ctx) {
+      expect((await read(ctx))[0]).to.contain('lines 101-300 of 300')
+      expect((await read(ctx, { limit: 2 }))[1]).to.equal('l299\nl300')
+      expect((await read(ctx, { offset: 5, limit: 2 }))[1]).to.equal('l5\nl6')
+    })
+
+    it('reads the log of the bibliography', async function (ctx) {
+      const args = { log: 'bibliography' }
+      expect((await read(ctx, args))[0]).to.match(/has not run/)
+      ctx.bibliographyLog = 'This is BibTeX'
+      expect((await read(ctx, args))[1]).to.equal('This is BibTeX')
+    })
+  })
+
+  describe('view_pdf', function () {
+    it('shows pages as images', async function (ctx) {
+      ctx.log = 'Output written on output.pdf (2 pages, 1 bytes).'
+      const { content } = await ctx.call('view_pdf', { pages: [2, 2, 9] })
+      expect(content.map(c => c.text ?? c.mimeType)).to.deep.equal([
+        'Page 2 of 2',
+        'image/jpeg',
+        'There is no page 9: the PDF has 2 pages.',
+      ])
+      expect(ctx.renderPage.callCount).to.equal(1)
+      expect(ctx.isLimited.args).to.deep.equal([
+        ['COMPILE', 'user', PROJECT_ID],
+      ])
+    })
+
+    it('takes only a few pages at a time', async function (ctx) {
+      const result = await ctx.call('view_pdf', { pages: [1, 2, 3, 4, 5] })
+      expect(result.isError).to.equal(true)
+    })
+
+    it('is not offered when pages cannot be rendered', async function (ctx) {
+      vi.stubEnv('ENABLE_PDF_CONVERSIONS', '')
+      vi.resetModules()
+      const tools = await import('../../../app/src/McpTools.mjs')
+      const names = tools.listTools(ctx.grant).map(tool => tool.name)
+      expect(names).to.contain('get_pdf')
+      expect(names).not.to.contain('view_pdf')
     })
   })
 })

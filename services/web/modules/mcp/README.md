@@ -10,12 +10,14 @@ Enabled with `MCP_ENABLED=true`; off by default. It does not need the git bridge
 | --- | --- | --- |
 | `MCP_ENABLED` | `false` | Turns the module on |
 | `MCP_COMPILE_WAIT` | `75` | Seconds after which `compile` answers "still compiling" instead of keeping the request open. Keep it below the timeout of your reverse proxy. |
+| `ENABLE_PDF_CONVERSIONS` | `false` | Offers `view_pdf`. A setting of the compile service, which renders the pages in the image `PDFTOCAIRO_IMAGE` (any image with `pdftocairo` and the user of the TeX image). |
 
 ## Rate limits
 
 Agents have no limits of their own. Compiles, uploads and new projects count
 together with what the user does in the editor, against the same limits, and
-invitations use the limit of the site as well.
+invitations use the limit of the site as well. A call of `view_pdf` counts as a
+compile, a zip as one upload.
 
 A reverse proxy that limits the editor's routes more strictly cannot see what a
 request to `/mcp` does. Its limits can be repeated here as `uses/seconds`, e.g.
@@ -83,8 +85,8 @@ its own. The browser pages preselect all projects and permissions:
 | --- | --- |
 | Read | `list_projects`, `get_project`, `read_file`, `search_project`, `get_file_link` |
 | Edit | `edit_file`, `rewrite_file` |
-| Files | `create_file`, `get_upload_link`, `move_file`, `delete_file` |
-| Compile | `compile`, `get_compile_result`, `get_compile_log`, `get_pdf` |
+| Files | `create_file`, `create_folder`, `get_upload_link`, `move_file`, `delete_file` |
+| Compile | `compile`, `get_compile_result`, `get_compile_log`, `get_pdf`, `view_pdf` |
 | Check | `check_bibliography`, `count_words` |
 | History | `list_changes`, `show_change` |
 | Comments | `list_comments`, `add_comment`, `reply_comment`, `resolve_comment` |
@@ -109,7 +111,9 @@ handlers of the token-api module, which need not be enabled.
 
 Files are transferred outside the protocol, with plain HTTP requests that need
 no token: `get_pdf` and `get_file_link` return a link to download from,
-`get_upload_link` one to `PUT` a file to (once). The links work for 15 minutes
+`get_upload_link` one to `PUT` a file to (once). A folder or project is downloaded
+as a zip, and a zip of up to 200 files can be uploaded and unpacked: either all
+of it fits or nothing is changed. The links work for 15 minutes
 and end with the token or the user's access.
 
 ## Protocol

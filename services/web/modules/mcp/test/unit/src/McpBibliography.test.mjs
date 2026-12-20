@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   checkBibliography,
   findBibEntries,
+  findBibliographyFiles,
   findCitations,
 } from '../../../app/src/McpBibliography.mjs'
 import { formatDiff } from '../../../app/src/McpText.mjs'
@@ -112,5 +113,25 @@ describe('formatDiff', function () {
     expect(result).to.match(/^line 1:\n\{\+A\+\}x\n/)
     expect(result).to.match(/line 201:\n…(x\n)+\[-B-\]x\n/)
     expect(result.length).to.be.lessThan(400)
+  })
+
+  it('finds the files that a bibliography needs', function () {
+    const names = source => keys2(findBibliographyFiles(source))
+    const keys2 = list => list.map(entry => entry.name)
+    expect(
+      names('\\bibliographystyle{aasjournal}\n\\bibliography{refs, b.bib}')
+    ).to.deep.equal(['aasjournal.bst', 'refs.bib', 'b.bib'])
+    expect(
+      names('\\usepackage[backend=biber,style=apa]{biblatex}')
+    ).to.deep.equal(['apa.bbx', 'apa.cbx'])
+    expect(
+      names(
+        '\\addbibresource{a.bib}\\addbibresource[location=remote]{http://x}'
+      )
+    ).to.deep.equal(['a.bib'])
+    expect(
+      names('% \\bibliographystyle{x}\n\\usepackage{natbib}')
+    ).to.deep.equal([])
+    expect(names('\\bibliographystyle{\\style}')).to.deep.equal([])
   })
 })
